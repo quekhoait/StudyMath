@@ -1,0 +1,34 @@
+from app.controllers.auth_controller import auth_api
+from app.controllers.exam_controller import exam_api
+from app.controllers.question_controller import question_api
+from app.controllers.assignment_controller import assignment_api
+from app.controllers.stats_controller import stats_api
+from app.controllers.ai_controller import ai_api
+from app.controllers.user_controller import user_api
+from app.controllers.class_controller import class_api
+from app.controllers.grade_controller import grade_api
+
+controllers_blueprints = [
+    auth_api,
+    exam_api,
+    question_api,
+    assignment_api,
+    stats_api,
+    ai_api,
+    user_api,
+    class_api,
+    grade_api,
+]
+
+__all__ = [
+    'auth_api',
+    'exam_api',
+    'question_api',
+    'assignment_api',
+    'stats_api',
+    'ai_api',
+    'user_api',
+    'class_api',
+    'grade_api',
+    'controllers_blueprints',
+]

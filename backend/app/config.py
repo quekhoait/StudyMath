@@ -1,0 +1,53 @@
+import os
+import urllib.parse
+from datetime import timedelta
+from dotenv import load_dotenv
+
+load_dotenv()
+
+class Config:
+    SECRET_KEY = os.getenv("SECRET_KEY", "mathmaster-secret-key-default")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "mathmaster-jwt-secret-key-default")
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=7)
+
+    # -------------------------------------------------------------
+    # Cấu hình Cơ sở dữ liệu: Hỗ trợ MySQL và SQLite
+    # -------------------------------------------------------------
+    database_url = os.getenv("DATABASE_URL")
+
+    # Đọc cấu hình MySQL từ biến môi trường
+    db_name = os.getenv("DATABASE_NAME") or os.getenv("DB_NAME")
+    if db_name and not database_url:
+        db_user = (os.getenv("DATABASE_USER") or os.getenv("DB_USER", "root")).strip('"\'')
+        db_password = (os.getenv("DATABASE_PASSWORD") or os.getenv("DB_PASSWORD", "")).strip('"\'')
+        db_host = (os.getenv("DATABASE_HOST") or os.getenv("DB_HOST", "127.0.0.1")).strip('"\'')
+        db_port = str(os.getenv("DATABASE_PORT") or os.getenv("DB_PORT", "3306")).strip('"\'')
+        db_name = db_name.strip('"\'')
+
+        # Mã hóa mật khẩu an toàn phòng trường hợp có ký tự đặc biệt (@, #, $, :)
+        encoded_password = urllib.parse.quote_plus(db_password) if db_password else ""
+
+        # Trên Windows, dùng 127.0.0.1 tránh lỗi IPv6 WinError 10013 của localhost
+        if db_host.lower() == 'localhost':
+            db_host = '127.0.0.1'
+
+        database_url = f"mysql+pymysql://{db_user}:{encoded_password}@{db_host}:{db_port}/{db_name}?charset=utf8mb4"
+
+    SQLALCHEMY_DATABASE_URI = database_url or "sqlite:///mathmaster.db"
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        "pool_recycle": 280,
+        "pool_pre_ping": True,
+    }
+
+    # Google OAuth
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+    GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+
+    # Gemini API
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+
+    # Cloudinary
+    CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "")
+    CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "")
+    CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "")
