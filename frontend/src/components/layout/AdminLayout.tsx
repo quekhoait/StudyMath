@@ -32,7 +32,14 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
 
   const isTeacher = user?.role === 'teacher'
 
-  const adminNav = [
+  interface NavItem {
+    label: string
+    href: string
+    icon: any
+    badge?: string
+  }
+
+  const adminNav: NavItem[] = [
     { label: 'Dashboard Quản trị', href: '/admin/dashboard', icon: LayoutDashboard },
     { label: 'Quản lý Người dùng', href: '/admin/users', icon: Users },
     { label: 'Ngân hàng Câu hỏi', href: '/admin/questions', icon: BookOpen },
@@ -40,7 +47,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { label: 'AI Thu thập & Duyệt đề', href: '/admin/ai-import', icon: Bot, badge: 'AI' },
   ]
 
-  const teacherNav = [
+  const teacherNav: NavItem[] = [
     { label: 'Bàn làm việc Giáo viên', href: '/admin/dashboard', icon: LayoutDashboard },
     { label: 'Lớp học & Học sinh', href: '/admin/classes', icon: School },
     { label: 'Quản lý Đề thi', href: '/admin/exams', icon: FileCheck },

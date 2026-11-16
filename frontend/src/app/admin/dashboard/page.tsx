@@ -14,6 +14,7 @@ import {
   Bot,
   ArrowRight,
   TrendingUp,
+  Clock,
 } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
 
@@ -42,11 +43,12 @@ export default function AdminDashboardPage() {
     }).catch(() => {})
   }, [])
 
-  const cards = [
+  const cards: any[] = [
     { label: 'Tổng số người dùng', value: stats.stats?.total_students || 0, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50', link: '/admin/users' },
     { label: 'Ngân hàng câu hỏi', value: stats.stats?.total_questions || 0, icon: BookOpen, color: 'text-purple-600', bg: 'bg-purple-50', link: '/admin/questions' },
     { label: 'Tổng số đề thi', value: stats.stats?.total_exams || 0, icon: FileCheck, color: 'text-indigo-600', bg: 'bg-indigo-50', link: '/admin/exams' },
     { label: 'Lượt làm bài thi', value: stats.stats?.total_submissions || 0, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-50', link: '/admin/exams' },
+    { label: 'Bài tập chờ chấm', value: stats.stats?.pending_grading || 0, icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50', link: '/admin/assignments', highlight: true },
   ]
 
   return (

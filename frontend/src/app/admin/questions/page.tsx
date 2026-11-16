@@ -15,6 +15,8 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
+import { MathTextarea } from '@/components/math/MathTextarea'
+import { MathInput } from '@/components/math/MathInput'
 import { Plus, Trash2, Edit, Search, Sparkles, BookOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
@@ -205,7 +207,11 @@ export default function AdminQuestionsPage() {
 
       {/* Create Question Modal */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className="max-w-2xl max-h-[90vh] overflow-y-auto"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>Thêm câu hỏi mới vào ngân hàng</DialogTitle>
           </DialogHeader>
@@ -252,31 +258,25 @@ export default function AdminQuestionsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">Nội dung câu hỏi (hỗ trợ $...$ LaTeX):</label>
-              <Textarea
+              <MathTextarea
+                label="Nội dung câu hỏi (nhấn vào để mở Bàn phím Toán):"
                 rows={3}
                 placeholder="Ví dụ: Cho tam giác ABC vuông tại A có AB = $3cm$, AC = $4cm$..."
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 className="text-xs"
               />
-              {content && (
-                <div className="p-2.5 bg-slate-50 border rounded-lg text-xs mt-1">
-                  <span className="text-[10px] text-slate-400 font-bold block mb-1">Xem trước LaTeX:</span>
-                  <KaTeXRenderer content={content} />
-                </div>
-              )}
             </div>
 
             {/* Options */}
             {type === 'single' && (
               <div className="space-y-2 pt-2 border-t">
-                <span className="text-xs font-semibold text-slate-800">Các phương án lựa chọn:</span>
+                <span className="text-xs font-semibold text-slate-800">Các phương án lựa chọn (hỗ trợ Bàn phím Toán):</span>
                 <div className="grid grid-cols-2 gap-2">
-                  <Input placeholder="Phương án A (LaTeX $...$)" value={optionA} onChange={(e) => setOptionA(e.target.value)} className="text-xs" />
-                  <Input placeholder="Phương án B (LaTeX $...$)" value={optionB} onChange={(e) => setOptionB(e.target.value)} className="text-xs" />
-                  <Input placeholder="Phương án C (LaTeX $...$)" value={optionC} onChange={(e) => setOptionC(e.target.value)} className="text-xs" />
-                  <Input placeholder="Phương án D (LaTeX $...$)" value={optionD} onChange={(e) => setOptionD(e.target.value)} className="text-xs" />
+                  <MathInput placeholder="Phương án A..." value={optionA} onChange={(e) => setOptionA(e.target.value)} className="text-xs" />
+                  <MathInput placeholder="Phương án B..." value={optionB} onChange={(e) => setOptionB(e.target.value)} className="text-xs" />
+                  <MathInput placeholder="Phương án C..." value={optionC} onChange={(e) => setOptionC(e.target.value)} className="text-xs" />
+                  <MathInput placeholder="Phương án D..." value={optionD} onChange={(e) => setOptionD(e.target.value)} className="text-xs" />
                 </div>
                 <div className="flex items-center gap-2 pt-1">
                   <span className="text-xs font-semibold text-slate-700">Đáp án đúng:</span>
@@ -294,10 +294,10 @@ export default function AdminQuestionsPage() {
             )}
 
             <div className="space-y-1 pt-2 border-t">
-              <label className="text-xs font-semibold text-slate-700">Lời giải chi tiết:</label>
-              <Textarea
+              <MathTextarea
+                label="Lời giải chi tiết:"
                 rows={2}
-                placeholder="Hướng dẫn giải từng bước..."
+                placeholder="Hướng dẫn giải từng bước (nhấn để mở Bàn phím Toán)..."
                 value={solution}
                 onChange={(e) => setSolution(e.target.value)}
                 className="text-xs"

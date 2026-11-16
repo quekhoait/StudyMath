@@ -39,6 +39,7 @@ import {
   AlertCircle,
   ChevronRight,
   ZoomIn,
+  Image as ImageIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
@@ -234,7 +235,7 @@ export default function AdminAssignmentsPage() {
                 filterType === 'all' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tất cả
+              Tất cả ({assignments.length})
             </button>
             <button
               onClick={() => setFilterType('class')}
@@ -242,15 +243,15 @@ export default function AdminAssignmentsPage() {
                 filterType === 'class' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Theo lớp
+              Theo lớp ({assignments.filter((a) => a.is_class).length})
             </button>
             <button
               onClick={() => setFilterType('private')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
-                filterType === 'private' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-600 hover:text-slate-900'
+                filterType === 'private' ? 'bg-purple-600 text-white shadow-sm font-semibold' : 'text-purple-700 hover:text-purple-900'
               }`}
             >
-              Giao riêng
+              Giao riêng cho học sinh ({assignments.filter((a) => !a.is_class).length})
             </button>
           </div>
         </div>
@@ -337,6 +338,48 @@ export default function AdminAssignmentsPage() {
                     <p className="text-xs text-slate-500 line-clamp-2">
                       {item.description || 'Không có hướng dẫn / yêu cầu bổ sung.'}
                     </p>
+
+                    {/* Danh sách học sinh giao riêng và nút chấm bài trực tiếp */}
+                    {!item.is_class && item.target_students && item.target_students.length > 0 && (
+                      <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-slate-100">
+                        <span className="text-xs font-semibold text-slate-600">Học sinh được giao:</span>
+                        {item.target_students.map((st: any) => (
+                          <div
+                            key={st.id}
+                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs bg-slate-50 border-slate-200"
+                          >
+                            <span className="font-medium text-slate-800">{st.name}</span>
+                            {st.has_submitted && st.submission_id ? (
+                              st.status === 'graded' ? (
+                                <Badge
+                                  className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-[10px] px-2 py-0.5 cursor-pointer font-bold"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    openGradingDetail(st.submission_id)
+                                  }}
+                                  title="Nhấn để xem lại hoặc sửa điểm"
+                                >
+                                  Đã chấm: {st.score}đ
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  className="bg-purple-600 text-white hover:bg-purple-700 text-[10px] px-2 py-0.5 cursor-pointer shadow-2xs font-semibold"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    openGradingDetail(st.submission_id)
+                                  }}
+                                  title="Nhấn để chấm bài cho học sinh này"
+                                >
+                                  {st.score !== null ? `Chấm bài (Máy chấm: ${st.score}đ)` : 'Chấm bài ngay'}
+                                </Badge>
+                              )
+                            ) : (
+                              <span className="text-[10px] text-slate-400 italic">Chưa nộp bài</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-4 shrink-0">
@@ -355,7 +398,7 @@ export default function AdminAssignmentsPage() {
                       className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold h-9 px-4 gap-1.5 shadow-sm shadow-indigo-600/20"
                     >
                       <CheckSquare className="h-3.5 w-3.5" />
-                      {item.is_class ? 'Chấm bài (Chọn học sinh)' : 'Chấm bài ngay'}
+                      {item.is_class ? 'Chấm bài (Chọn học sinh)' : 'Chấm bài giao riêng'}
                     </Button>
 
                     {/* Nút xóa bài tập */}
@@ -384,11 +427,20 @@ export default function AdminAssignmentsPage() {
           <div className="p-6 pb-4 border-b border-slate-100">
             <DialogHeader>
               <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <School className="h-5 w-5 text-indigo-600" />
-                Danh sách Học sinh nộp bài - {selectedAssignment?.class_name || selectedAssignment?.title}
+                {selectedAssignment?.is_class ? (
+                  <>
+                    <School className="h-5 w-5 text-indigo-600" />
+                    Danh sách Học sinh nộp bài - {selectedAssignment?.class_name || selectedAssignment?.title}
+                  </>
+                ) : (
+                  <>
+                    <Users className="h-5 w-5 text-purple-600" />
+                    Danh sách Học sinh được giao riêng - {selectedAssignment?.title}
+                  </>
+                )}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 mt-1">
-                Bài tập: <strong>{selectedAssignment?.title}</strong> • Tiến độ nộp bài: {selectedAssignment?.submitted_count}/{selectedAssignment?.total_assigned}
+                {selectedAssignment?.is_class ? 'Lớp học' : 'Hình thức'}: <strong>{selectedAssignment?.class_name || 'Giao riêng cho từng học sinh'}</strong> • Tiến độ nộp bài: {selectedAssignment?.submitted_count}/{selectedAssignment?.total_assigned}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -437,12 +489,12 @@ export default function AdminAssignmentsPage() {
                               Chưa nộp bài
                             </Badge>
                           ) : isGraded ? (
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] gap-1">
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px] gap-1 font-bold">
                               <CheckCircle2 className="h-3 w-3" /> Đã chấm điểm
                             </Badge>
                           ) : (
-                            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[11px] gap-1">
-                              <Clock className="h-3 w-3" /> Đã nộp (Chờ chấm)
+                            <Badge className="bg-amber-50 text-amber-700 border-amber-300 text-[11px] gap-1 font-semibold animate-pulse">
+                              <Clock className="h-3 w-3" /> Chờ chấm
                             </Badge>
                           )}
                         </TableCell>
@@ -456,7 +508,11 @@ export default function AdminAssignmentsPage() {
 
                         <TableCell>
                           {isGraded && student.score !== null ? (
-                            <span className="font-bold text-sm text-indigo-600">{student.score} / 10</span>
+                            <span className="font-bold text-sm text-emerald-600">{student.score} / 10đ</span>
+                          ) : hasSub && student.score !== null ? (
+                            <span className="font-semibold text-xs text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-100" title="Điểm trắc nghiệm tự động (chờ bạn duyệt chấm)">
+                              Máy chấm: {student.score}đ
+                            </span>
                           ) : (
                             <span className="text-slate-400 text-xs">—</span>
                           )}
@@ -677,6 +733,30 @@ export default function AdminAssignmentsPage() {
                                   <div className="mt-2 text-[11px] bg-white/80 p-2.5 rounded-lg border border-slate-200 text-slate-600">
                                     <strong className="text-indigo-600">Lời giải: </strong>
                                     {q.solution}
+                                  </div>
+                                )}
+
+                                {q.solution_image_url && (
+                                  <div className="mt-2 text-[11px] bg-white/90 p-2.5 rounded-lg border border-emerald-300 text-slate-700 space-y-1.5">
+                                    <div className="font-bold text-emerald-800 flex items-center justify-between">
+                                      <span className="flex items-center gap-1">
+                                        <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                                        Ảnh đáp án & Barem chấm mẫu:
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewImage(q.solution_image_url)}
+                                        className="text-[10px] text-emerald-700 hover:underline font-semibold cursor-pointer"
+                                      >
+                                        Phóng to ảnh
+                                      </button>
+                                    </div>
+                                    <img
+                                      src={q.solution_image_url}
+                                      alt="Ảnh đáp án"
+                                      className="max-h-48 rounded border border-slate-200 object-contain cursor-pointer bg-white"
+                                      onClick={() => setPreviewImage(q.solution_image_url)}
+                                    />
                                   </div>
                                 )}
                               </div>

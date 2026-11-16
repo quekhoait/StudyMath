@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
 import { Toaster } from "sonner"
 import { useState, type ReactNode } from "react"
+import { MathKeyboardProvider } from "@/components/math/MathKeyboardContext"
+import { MathVirtualKeyboard } from "@/components/math/MathVirtualKeyboard"
 
 interface ProvidersProps {
   children: ReactNode
@@ -38,22 +40,27 @@ export function Providers({ children }: ProvidersProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {children}
+      <MathKeyboardProvider>
+        {children}
 
-      {/* Toast notifications - hiển thị ở góc dưới bên phải */}
-      <Toaster
-        position="bottom-right"
-        richColors
-        closeButton
-        duration={4000}
-        toastOptions={{
-          classNames: {
-            toast: "font-sans",
-            title: "font-semibold",
-            description: "text-sm",
-          },
-        }}
-      />
+        {/* Bàn phím ảo công thức Toán học (iMathEQ style) */}
+        <MathVirtualKeyboard />
+
+        {/* Toast notifications - hiển thị ở góc dưới bên phải */}
+        <Toaster
+          position="bottom-right"
+          richColors
+          closeButton
+          duration={4000}
+          toastOptions={{
+            classNames: {
+              toast: "font-sans",
+              title: "font-semibold",
+              description: "text-sm",
+            },
+          }}
+        />
+      </MathKeyboardProvider>
 
       {/* React Query DevTools - chỉ hiển thị trong development */}
       {process.env.NODE_ENV === "development" && (

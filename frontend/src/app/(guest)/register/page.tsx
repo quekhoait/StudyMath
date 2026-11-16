@@ -15,7 +15,7 @@ import { Separator } from '@/components/ui/separator'
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
-import { GraduationCap, Loader2 } from 'lucide-react'
+import { GraduationCap, Loader2, UserCheck } from 'lucide-react'
 
 const registerSchema = z.object({
   name: z.string().min(2, 'Họ tên phải có ít nhất 2 ký tự'),
@@ -32,6 +32,7 @@ type RegisterFormValues = z.infer<typeof registerSchema>
 export default function RegisterPage() {
   const router = useRouter()
   const { setUser, setToken } = useAuthStore()
+  const [selectedRole, setSelectedRole] = useState<'student' | 'teacher'>('student')
   const [isLoading, setIsLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
 
@@ -52,12 +53,17 @@ export default function RegisterPage() {
         values.name,
         values.email,
         values.password,
-        values.password_confirmation
+        values.password_confirmation,
+        selectedRole
       )
       setToken(res.token)
       setUser(res.user)
       toast.success(`Đăng ký thành công! Chào mừng ${res.user.name}`)
-      router.push('/dashboard')
+      if (res.user.role === 'admin' || res.user.role === 'teacher') {
+        router.push('/admin/dashboard')
+      } else {
+        router.push('/dashboard')
+      }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Đăng ký không thành công. Vui lòng thử lại.')
     } finally {
@@ -72,7 +78,11 @@ export default function RegisterPage() {
       setToken(res.token)
       setUser(res.user)
       toast.success(`Đăng ký/Đăng nhập Google thành công!`)
-      router.push('/dashboard')
+      if (res.user.role === 'admin' || res.user.role === 'teacher') {
+        router.push('/admin/dashboard')
+      } else {
+        router.push('/dashboard')
+      }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Đăng ký Google thất bại.')
     } finally {
@@ -111,6 +121,35 @@ export default function RegisterPage() {
             <span className="absolute bg-white px-2 text-[11px] text-slate-400 uppercase tracking-wider">
               Hoặc đăng ký bằng email
             </span>
+          </div>
+
+          {/* Chọn vai trò đăng ký */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 block">Bạn đăng ký tài khoản với tư cách:</label>
+            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedRole('student')}
+                className={`py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                  selectedRole === 'student'
+                    ? 'bg-white text-purple-600 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <GraduationCap className="h-4 w-4" /> Học sinh
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRole('teacher')}
+                className={`py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                  selectedRole === 'teacher'
+                    ? 'bg-white text-indigo-600 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <UserCheck className="h-4 w-4" /> Giáo viên
+              </button>
+            </div>
           </div>
 
           <Form {...form}>
@@ -173,7 +212,11 @@ export default function RegisterPage() {
 
               <Button
                 type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium mt-2"
+                className={`w-full font-medium mt-2 ${
+                  selectedRole === 'teacher'
+                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                    : 'bg-purple-600 hover:bg-purple-700 text-white'
+                }`}
                 disabled={isLoading || googleLoading}
               >
                 {isLoading ? (
@@ -181,7 +224,7 @@ export default function RegisterPage() {
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tạo tài khoản...
                   </>
                 ) : (
-                  'Đăng ký tài khoản'
+                  `Đăng ký tài khoản ${selectedRole === 'teacher' ? 'Giáo viên' : 'Học sinh'}`
                 )}
               </Button>
             </form>

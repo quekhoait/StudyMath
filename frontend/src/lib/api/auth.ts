@@ -12,7 +12,8 @@ interface RegisterRequest {
   name: string
   email: string
   password: string
-  password_confirmation: string
+  password_confirmation?: string
+  role?: string
 }
 
 // Interface cho response auth
@@ -53,9 +54,10 @@ export async function register(
   name: string,
   email: string,
   password: string,
-  password_confirmation: string
+  password_confirmation?: string,
+  role?: string
 ): Promise<AuthResponse> {
-  const data: RegisterRequest = { name, email, password, password_confirmation }
+  const data: RegisterRequest = { name, email, password, password_confirmation, role }
   const res = await api.post<any>("/auth/register", data)
   return {
     token: res.token || res.data?.token,

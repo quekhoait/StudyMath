@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { MathTextarea } from '@/components/math/MathTextarea'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
@@ -58,7 +59,8 @@ export default function AiTutorPage() {
         ])
       }
     } catch (err: any) {
-      toast.error('Không thể kết nối đến gia sư AI. Vui lòng thử lại.')
+      const serverMsg = err.response?.data?.message || err.message
+      toast.error(serverMsg || 'Không thể kết nối đến gia sư AI. Vui lòng thử lại.')
       setMessages((prev) => [
         ...prev,
         {
@@ -177,21 +179,23 @@ export default function AiTutorPage() {
           </div>
 
           <div className="w-full flex gap-2">
-            <Textarea
-              placeholder="Nhập câu hỏi hoặc bài toán cần giải... (Hỗ trợ LaTeX: $...$)"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  handleSend()
-                }
-              }}
-              rows={2}
-              className="resize-none text-xs bg-white"
-            />
+            <div className="flex-1">
+              <MathTextarea
+                placeholder="Nhập câu hỏi hoặc bài toán cần giải... (Bấm để mở bàn phím công thức Toán học)"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    handleSend()
+                  }
+                }}
+                rows={2}
+                className="resize-none text-xs bg-white"
+              />
+            </div>
             <Button
-              className="bg-blue-600 hover:bg-blue-700 text-white h-full px-5"
+              className="bg-blue-600 hover:bg-blue-700 text-white h-full px-5 self-start"
               onClick={handleSend}
               disabled={isLoading || !input.trim()}
             >

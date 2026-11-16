@@ -34,6 +34,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   Plus,
   Users,
+  User,
   School,
   Mail,
   UserPlus,
@@ -65,10 +66,14 @@ import {
   FileSignature,
   FileUp,
   Layers,
-  Sparkles
+  Sparkles,
+  Loader2
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { MathTextarea } from '@/components/math/MathTextarea'
+import { MathInput } from '@/components/math/MathInput'
+import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 
 export default function AdminClassesPage() {
   const [classes, setClasses] = useState<any[]>([])
@@ -116,13 +121,15 @@ export default function AdminClassesPage() {
   const [assignExamId, setAssignExamId] = useState<string>('none')
   
   // State khi tạo đề mới ngay trong modal
-  const [newExamFormat, setNewExamFormat] = useState<'mcq' | 'essay'>('mcq')
+  const [newExamFormat, setNewExamFormat] = useState<'mcq' | 'essay' | 'hybrid'>('mcq')
   const [mcqInputMode, setMcqInputMode] = useState<'manual' | 'auto'>('manual') // 'manual' là Form nhập đề, 'auto' là sinh tự động
   const [newExamTitle, setNewExamTitle] = useState('')
   const [newExamQuestionCount, setNewExamQuestionCount] = useState('10')
   const [newExamDuration, setNewExamDuration] = useState('45')
   const [newExamDifficulty, setNewExamDifficulty] = useState('mixed')
   const [newExamTotalScore, setNewExamTotalScore] = useState('10')
+  const [isModalScanningAi, setIsModalScanningAi] = useState(false)
+  const [isModalUploadingSolutionImg, setIsModalUploadingSolutionImg] = useState(false)
 
   // Danh sách câu hỏi trắc nghiệm khi tự soạn trong modal (Form nhập đề)
   const [newMcqQuestions, setNewMcqQuestions] = useState<any[]>([
@@ -206,6 +213,131 @@ export default function AdminClassesPage() {
     reader.readAsDataURL(file)
   }
 
+  // Quét file PDF bằng Gemini AI trong modal giao bài
+  const handleScanPdfInClassModal = async (targetPdfParam?: { dataUrl: string; name: string }) => {
+    const target = targetPdfParam || newExamPdfFile
+    if (!target?.dataUrl) {
+      toast.error('Vui lòng chọn hoặc tải file PDF lên trước khi quét bằng AI!')
+      return
+    }
+
+    try {
+      setIsModalScanningAi(true)
+      toast.info('Trí tuệ nhân tạo Gemini đang quét file PDF, trích xuất trắc nghiệm & tự luận... Vui lòng đợi trong giây lát!')
+
+      const res = await apiClient.post('/ai/scan-pdf', {
+        pdf_base64: target.dataUrl,
+        pdf_url: target.dataUrl.startsWith('http') ? target.dataUrl : undefined,
+      }, {
+        timeout: 120000,
+      })
+
+      const data = res.data?.data
+      if (data) {
+        if (data.title) {
+          setNewExamTitle(data.title)
+          if (!assignTitle) setAssignTitle(data.title)
+        }
+        if (data.duration_minutes) setNewExamDuration(String(data.duration_minutes))
+        if (data.total_score) setNewExamTotalScore(String(data.total_score))
+        if (data.difficulty) setNewExamDifficulty(data.difficulty)
+        if (data.pdf_url) {
+          setNewExamPdfFile({
+            name: target.name || 'De_thi_AI.pdf',
+            size: 'Đã lưu Cloudinary',
+            dataUrl: data.pdf_url,
+          })
+        }
+
+        const hasMcq = Array.isArray(data.mcq_questions) && data.mcq_questions.length > 0
+        const hasEssay = Array.isArray(data.essay_questions) && data.essay_questions.length > 0
+
+        if (hasMcq) {
+          setNewMcqQuestions(data.mcq_questions)
+          setMcqInputMode('manual')
+        }
+        if (hasEssay) {
+          setNewEssayQuestions(data.essay_questions)
+        }
+
+        // Tự động chuyển sang chế độ Tạo đề mới ngay
+        setExamSource('create_new')
+
+        if (hasMcq && hasEssay) {
+          setNewExamFormat('hybrid')
+        } else if (hasEssay) {
+          setNewExamFormat('essay')
+        } else if (hasMcq) {
+          setNewExamFormat('mcq')
+        }
+
+        toast.success(res.data?.message || 'Đã quét và soạn xong đề thi!')
+      }
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message || 'Quét đề PDF bằng AI thất bại. Vui lòng kiểm tra lại file.'
+      toast.error(msg, { duration: 6000 })
+      toast.info('Mẹo: Bạn có thể copy câu hỏi dán vào và nhấn nút "✨ Sửa & Chuẩn hóa công thức (LaTeX)" để AI khôi phục công thức tự động!', { duration: 8000 })
+    } finally {
+      setIsModalScanningAi(false)
+    }
+  }
+
+  // Chọn file PDF và tự động quét AI luôn trong modal giao bài
+  const handleSelectPdfAndScanInModal = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      toast.error('Vui lòng chọn đúng tệp định dạng PDF (.pdf)!')
+      return
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error('Kích thước file PDF không được vượt quá 25MB!')
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2)
+      const newPdf = {
+        name: file.name,
+        size: `${sizeMb} MB`,
+        dataUrl: reader.result as string,
+      }
+      setNewExamPdfFile(newPdf)
+      handleScanPdfInClassModal(newPdf)
+    }
+    reader.onerror = () => {
+      toast.error('Lỗi khi đọc file PDF.')
+    }
+    reader.readAsDataURL(file)
+  }
+
+  // Tải lên ảnh đáp án tự luận trong modal giao bài lên Cloudinary
+  const handleUploadSolutionImageInModal = async (qIndex: number, file: File) => {
+    try {
+      setIsModalUploadingSolutionImg(true)
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('folder', 'studymath/solutions')
+      toast.info('Đang tải ảnh đáp án lên Cloudinary...')
+
+      const res = await apiClient.post('/upload', formData)
+      const uploadedUrl = res.data?.data?.url
+      if (uploadedUrl) {
+        setNewEssayQuestions((prev) =>
+          prev.map((q, i) => (i === qIndex ? { ...q, solution_image_url: uploadedUrl } : q))
+        )
+        toast.success('Đã tải lên ảnh đáp án thành công!')
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Tải ảnh đáp án lên Cloudinary thất bại.')
+    } finally {
+      setIsModalUploadingSolutionImg(false)
+    }
+  }
+
   // Bước 3: Đối tượng giao bài
   const [assignTargetType, setAssignTargetType] = useState<'class' | 'students'>('class')
   const [assignSelectedStudentIds, setAssignSelectedStudentIds] = useState<number[]>([])
@@ -215,6 +347,12 @@ export default function AdminClassesPage() {
   const [loadingSubmission, setLoadingSubmission] = useState(false)
   const [submissionDetail, setSubmissionDetail] = useState<any>(null)
   const [questionFilter, setQuestionFilter] = useState<'all' | 'wrong' | 'correct'>('all')
+
+  const filteredQuestions = (submissionDetail?.questions_review || []).filter((q: any) => {
+    if (questionFilter === 'wrong') return q.is_correct === false && q.student_answer
+    if (questionFilter === 'correct') return q.is_correct === true
+    return true
+  })
 
   // Form chấm điểm cho bài tự luận
   const [gradeScore, setGradeScore] = useState<string>('')
@@ -241,14 +379,41 @@ export default function AdminClassesPage() {
     }
   }
 
-  const fetchClassAssignments = async (classId: number) => {
+  const fetchClassAssignments = async (classId: any) => {
     try {
       setLoadingAssignments(true)
-      const res = await apiClient.get(`/classes/${classId}/assignments`)
-      if (Array.isArray(res.data?.data)) {
-        setClassAssignments(res.data.data)
+      if (classId === 'individual') {
+        const res = await apiClient.get('/assignments')
+        if (Array.isArray(res.data?.data)) {
+          const privateAssignments = res.data.data.filter((a: any) => !a.is_class)
+          const mapped = privateAssignments.map((a: any) => ({
+            ...a,
+            is_whole_class: false,
+            students_progress: (a.students_progress || a.target_students || []).map((s: any) => ({
+              student_id: s.id || s.student_id,
+              student_name: s.name || s.student_name,
+              student_email: s.email || s.student_email,
+              student_avatar: s.avatar || s.student_avatar,
+              has_submitted: s.has_submitted,
+              status: s.status,
+              score: s.score,
+              submission_id: s.submission_id,
+              submitted_at: s.submitted_at,
+              is_late: s.is_late,
+              file_url: s.file_url,
+            })),
+          }))
+          setClassAssignments(mapped)
+        } else {
+          setClassAssignments([])
+        }
       } else {
-        setClassAssignments([])
+        const res = await apiClient.get(`/classes/${classId}/assignments`)
+        if (Array.isArray(res.data?.data)) {
+          setClassAssignments(res.data.data)
+        } else {
+          setClassAssignments([])
+        }
       }
     } catch {
       setClassAssignments([])
@@ -549,7 +714,24 @@ export default function AdminClassesPage() {
       // 1. Nếu người dùng chọn Tạo đề mới ngay trong modal
       if (examSource === 'create_new') {
         toast.info('Đang tạo đề thi mới cho bài tập...')
-        if (newExamFormat === 'mcq') {
+        if (newExamFormat === 'hybrid') {
+          // Đề hỗn hợp cả Trắc nghiệm lẫn Tự luận
+          const sumScore = newMcqQuestions.reduce((acc, q) => acc + (Number(q.score) || 1), 0) +
+            newEssayQuestions.reduce((acc, q) => acc + (Number(q.score) || 1), 0)
+          const examRes = await apiClient.post('/exams', {
+            title: newExamTitle.trim() || assignTitle.trim(),
+            grade: Number(selectedClass.grade || 9),
+            duration_minutes: Number(newExamDuration),
+            total_score: sumScore || Number(newExamTotalScore) || 10.0,
+            difficulty: 'medium',
+            type: 'test',
+            visibility: 'private',
+            questions: newMcqQuestions,
+            essay_questions: newEssayQuestions,
+            pdf_url: newExamPdfFile?.dataUrl || undefined,
+          })
+          finalExamId = examRes.data?.data?.id
+        } else if (newExamFormat === 'mcq') {
           if (mcqInputMode === 'manual') {
             // Soạn đề trắc nghiệm thủ công (Form nhập đề)
             const sumScore = newMcqQuestions.reduce((acc, q) => acc + (Number(q.score) || 1), 0)
@@ -803,6 +985,44 @@ export default function AdminClassesPage() {
                 </Card>
               )
             })}
+
+            {/* Mục đặc biệt: Chấm bài & Quản lý bài tập giao riêng cho học sinh */}
+            <div className="pt-2 border-t border-slate-200/80">
+              <Card
+                onClick={() => {
+                  setSelectedClass({
+                    id: 'individual',
+                    name: 'Bài tập giao riêng cho học sinh',
+                    grade: 'Toán',
+                    description: 'Danh sách các bài tập chỉ định giao riêng cho từng học sinh và theo dõi chấm bài',
+                    students: []
+                  })
+                  setActiveTab('assignments')
+                }}
+                className={`border cursor-pointer transition-all rounded-2xl ${
+                  selectedClass?.id === 'individual'
+                    ? 'border-purple-600 ring-2 ring-purple-500/20 bg-purple-50/50 shadow-md'
+                    : 'border-slate-200 hover:border-purple-300 hover:bg-purple-50/20'
+                }`}
+              >
+                <CardContent className="p-4 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge className="text-[10px] bg-purple-100 text-purple-800 border-purple-200 font-bold">
+                        Cá nhân
+                      </Badge>
+                      <span className="font-bold text-sm text-slate-900">Bài tập giao riêng cho học sinh</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 line-clamp-1">
+                      Chấm bài và theo dõi bài làm của học sinh giao riêng
+                    </p>
+                  </div>
+                  <div className="h-8 w-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                    <User className="h-4 w-4" />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           </div>
 
           {/* CỘT PHẢI: CHI TIẾT LỚP HỌC (TABS: BÀI TẬP ĐÃ GIAO / DANH SÁCH HỌC SINH) */}
@@ -813,7 +1033,11 @@ export default function AdminClassesPage() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <Badge className="bg-indigo-600 text-white text-xs">Khối {selectedClass.grade}</Badge>
+                        {selectedClass.id === 'individual' ? (
+                          <Badge className="bg-purple-600 text-white text-xs">Giao riêng cho học sinh</Badge>
+                        ) : (
+                          <Badge className="bg-indigo-600 text-white text-xs">Khối {selectedClass.grade}</Badge>
+                        )}
                         <CardTitle className="text-base font-bold text-slate-900">{selectedClass.name}</CardTitle>
                       </div>
                       <CardDescription className="text-xs text-slate-500 mt-1">
@@ -822,7 +1046,15 @@ export default function AdminClassesPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {activeTab === 'assignments' ? (
+                      {selectedClass.id === 'individual' ? (
+                        <Button
+                          onClick={handleOpenCreateAssignment}
+                          size="sm"
+                          className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5 h-9 shadow-xs"
+                        >
+                          <Plus className="h-4 w-4" /> Giao bài tập mới
+                        </Button>
+                      ) : activeTab === 'assignments' ? (
                         <Button
                           onClick={handleOpenCreateAssignment}
                           size="sm"
@@ -843,31 +1075,33 @@ export default function AdminClassesPage() {
                   </div>
 
                   {/* TABS CHUYỂN ĐỔI: BÀI TẬP ĐÃ GIAO / HỌC SINH */}
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-200/60 mt-3">
-                    <button
-                      onClick={() => setActiveTab('assignments')}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                        activeTab === 'assignments'
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      Bài tập đã giao ({classAssignments.length})
-                    </button>
+                  {selectedClass.id !== 'individual' && (
+                    <div className="flex items-center gap-2 pt-3 border-t border-slate-200/60 mt-3">
+                      <button
+                        onClick={() => setActiveTab('assignments')}
+                        className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                          activeTab === 'assignments'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                        }`}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        Bài tập đã giao ({classAssignments.length})
+                      </button>
 
-                    <button
-                      onClick={() => setActiveTab('students')}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                        activeTab === 'students'
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      Danh sách Học sinh ({selectedClass.students?.length ?? selectedClass.students_count ?? 0})
-                    </button>
-                  </div>
+                      <button
+                        onClick={() => setActiveTab('students')}
+                        className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                          activeTab === 'students'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                        }`}
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        Danh sách Học sinh ({selectedClass.students?.length ?? selectedClass.students_count ?? 0})
+                      </button>
+                    </div>
+                  )}
                 </CardHeader>
 
                 <CardContent className="p-0">
@@ -1020,8 +1254,12 @@ export default function AdminClassesPage() {
                                         </TableCell>
 
                                         <TableCell className="py-2.5 font-bold">
-                                          {sp.score !== null ? (
-                                            <span className="text-indigo-600">{sp.score} / 10</span>
+                                          {sp.status === 'graded' && sp.score !== null ? (
+                                            <span className="text-emerald-700 font-bold">{sp.score} / 10đ</span>
+                                          ) : sp.status === 'submitted' && sp.score !== null ? (
+                                            <span className="text-indigo-600 text-[11px] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100 font-medium" title="Điểm trắc nghiệm tự động (chờ bạn xác nhận chấm)">
+                                              Máy chấm: {sp.score}đ
+                                            </span>
                                           ) : (
                                             <span className="text-slate-400 font-normal">-</span>
                                           )}
@@ -1036,13 +1274,23 @@ export default function AdminClassesPage() {
 
                                         <TableCell className="py-2.5 text-right">
                                           {sp.submission_id ? (
-                                            <Button
-                                              size="sm"
-                                              onClick={() => handleOpenSubmissionDetail(sp.submission_id)}
-                                              className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs h-7 px-2.5 gap-1"
-                                            >
-                                              <Eye className="h-3.5 w-3.5" /> Xem kết quả
-                                            </Button>
+                                            sp.status === 'graded' ? (
+                                              <Button
+                                                size="sm"
+                                                onClick={() => handleOpenSubmissionDetail(sp.submission_id)}
+                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs h-7 px-2.5 gap-1 border border-emerald-200"
+                                              >
+                                                <CheckSquare className="h-3.5 w-3.5" /> Xem lại / Sửa điểm
+                                              </Button>
+                                            ) : (
+                                              <Button
+                                                size="sm"
+                                                onClick={() => handleOpenSubmissionDetail(sp.submission_id)}
+                                                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-7 px-2.5 gap-1 shadow-xs"
+                                              >
+                                                <CheckSquare className="h-3.5 w-3.5" /> Chấm bài ngay
+                                              </Button>
+                                            )
                                           ) : (
                                             <span className="text-slate-300 text-[11px] italic">Chưa có bài</span>
                                           )}
@@ -1271,7 +1519,11 @@ export default function AdminClassesPage() {
       {/* WIZARD STEP BY STEP: GIAO BÀI TẬP MỚI / CHỈNH SỬA BÀI TẬP */}
       {/* ========================================================================= */}
       <Dialog open={assignmentDialogOpen} onOpenChange={setAssignmentDialogOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogContent
+          className="sm:max-w-2xl max-h-[92vh] overflow-y-auto"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+        >
           {/* HEADER & STEP INDICATOR */}
           <DialogHeader className="border-b pb-3">
             <div className="flex items-center justify-between">
@@ -1486,12 +1738,54 @@ export default function AdminClassesPage() {
                 {/* 2. NẾU TẠO ĐỀ MỚI NGAY TRONG MODAL */}
                 {examSource === 'create_new' && (
                   <div className="border border-purple-200 bg-purple-50/30 p-3.5 rounded-xl space-y-3">
+                    {/* BANNER AI QUÉT PDF THÀNH ĐỀ THI */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-gradient-to-r from-purple-100/90 via-indigo-50 to-blue-50 border border-purple-200 rounded-xl shadow-2xs">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                          <Sparkles className="h-4 w-4 text-amber-300" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-purple-950">✨ Soạn đề tự động bằng Gemini AI (PDF):</p>
+                          <p className="text-[10px] text-purple-700">Tải PDF lên, AI tự trích xuất cả Trắc nghiệm & Tự luận</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="file"
+                          id="modal-ai-scan-pdf-input"
+                          accept="application/pdf,.pdf"
+                          onChange={handleSelectPdfAndScanInModal}
+                          className="hidden"
+                          disabled={isModalScanningAi}
+                        />
+                        <label
+                          htmlFor="modal-ai-scan-pdf-input"
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 cursor-pointer shadow-2xs transition-all ${
+                            isModalScanningAi ? 'opacity-70 pointer-events-none' : ''
+                          }`}
+                        >
+                          {isModalScanningAi ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Đang quét PDF...
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                              Chọn PDF quét AI
+                            </>
+                          )}
+                        </label>
+                      </div>
+                    </div>
+
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
                         <Sparkles className="h-4 w-4 text-purple-600" /> Cấu hình đề thi mới:
                       </span>
 
-                      {/* Chọn Trắc nghiệm hoặc Tự luận */}
+                      {/* Chọn Trắc nghiệm, Tự luận hoặc Hỗn hợp */}
                       <div className="flex gap-1.5 p-1 bg-white border rounded-lg">
                         <button
                           type="button"
@@ -1511,6 +1805,15 @@ export default function AdminClassesPage() {
                         >
                           Tự luận
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewExamFormat('hybrid')}
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                            newExamFormat === 'hybrid' ? 'bg-indigo-700 text-white shadow-2xs ring-1 ring-indigo-400' : 'text-slate-600'
+                          }`}
+                        >
+                          Hỗn hợp (TN & TL)
+                        </button>
                       </div>
                     </div>
 
@@ -1525,7 +1828,7 @@ export default function AdminClassesPage() {
                     </div>
 
                     {/* CẤU HÌNH & FORM NHẬP ĐỀ THI TRẮC NGHIỆM */}
-                    {newExamFormat === 'mcq' && (
+                    {(newExamFormat === 'mcq' || newExamFormat === 'hybrid') && (
                       <div className="space-y-3">
                         {/* Lựa chọn chế độ: Soạn câu hỏi trực tiếp (Form nhập đề) hoặc Sinh tự động */}
                         <div className="flex items-center justify-between border-b pb-2 pt-1">
@@ -1632,15 +1935,15 @@ export default function AdminClassesPage() {
                                     </div>
                                   </div>
 
-                                  {/* Nội dung câu hỏi */}
+                                  {/* Nội dung câu hỏi với Bàn phím ảo iMathEQ */}
                                   <div className="space-y-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">Nội dung đề bài *</label>
-                                    <Textarea
+                                    <MathTextarea
+                                      label="Nội dung đề bài *"
                                       rows={2}
                                       value={q.content}
                                       onChange={(e) => handleUpdateMcqFieldInModal(qIdx, 'content', e.target.value)}
                                       className="text-xs"
-                                      placeholder="Ví dụ: Cho tam giác ABC vuông tại A có AB = 3cm, AC = 4cm. Độ dài cạnh BC là..."
+                                      placeholder="Ví dụ: Cho tam giác ABC vuông tại A có AB = 3cm, AC = 4cm (nhấn vào đây để mở Bàn phím Toán)..."
                                     />
                                   </div>
 
@@ -1670,13 +1973,14 @@ export default function AdminClassesPage() {
                                           >
                                             {opt.label}
                                           </button>
-                                          <Input
-                                            value={opt.content}
-                                            onClick={(e) => e.stopPropagation()}
-                                            onChange={(e) => handleUpdateMcqOptionInModal(qIdx, optIdx, e.target.value)}
-                                            placeholder={`Nội dung phương án ${opt.label}...`}
-                                            className="h-7 text-xs bg-white flex-1"
-                                          />
+                                          <div className="flex-1" onClick={(e) => e.stopPropagation()}>
+                                            <MathInput
+                                              value={opt.content}
+                                              onChange={(e) => handleUpdateMcqOptionInModal(qIdx, optIdx, e.target.value)}
+                                              placeholder={`Phương án ${opt.label}...`}
+                                              className="h-7 text-xs bg-white"
+                                            />
+                                          </div>
                                           {opt.is_correct && (
                                             <span className="text-[10px] text-emerald-700 font-bold shrink-0">
                                               ✓ Đúng
@@ -1744,8 +2048,8 @@ export default function AdminClassesPage() {
                       </div>
                     )}
 
-                    {/* CẤU HÌNH & FORM NHẬP ĐỀ THI TỰ LUẬN */}
-                    {newExamFormat === 'essay' && (
+                    {/* CẤU HÌNH & FORM NHẬP ĐỀ THI TỰ LUẬN HOẶC HỖN HỢP */}
+                    {(newExamFormat === 'essay' || newExamFormat === 'hybrid') && (
                       <div className="space-y-3 pt-1">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
@@ -1785,9 +2089,9 @@ export default function AdminClassesPage() {
 
                         <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
                           {newEssayQuestions.map((eq, idx) => (
-                            <div key={idx} className="p-3 border rounded-xl bg-white space-y-2 text-xs shadow-xs">
+                            <div key={idx} className="p-3 border rounded-xl bg-white space-y-2.5 text-xs shadow-xs">
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-800 text-xs">Câu {idx + 1} (Tự luận)</span>
+                                <span className="font-bold text-slate-800 text-xs">Câu tự luận {idx + 1}</span>
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-[10px] text-slate-400">Điểm:</span>
                                   <Input
@@ -1795,7 +2099,7 @@ export default function AdminClassesPage() {
                                     step="0.5"
                                     value={eq.score}
                                     onChange={(e) => handleUpdateEssayQuestionInModal(idx, 'score', Number(e.target.value))}
-                                    className="w-14 h-6 text-[11px] font-bold"
+                                    className="w-14 h-6 text-[11px] font-bold text-purple-700 text-center"
                                   />
                                   {newEssayQuestions.length > 1 && (
                                     <button
@@ -1811,25 +2115,91 @@ export default function AdminClassesPage() {
                               </div>
 
                               <div className="space-y-1">
-                                <label className="text-[11px] font-semibold text-slate-700">Đề bài câu hỏi *</label>
-                                <Textarea
+                                <MathTextarea
+                                  label="Đề bài câu hỏi tự luận *"
                                   rows={2}
                                   value={eq.content}
                                   onChange={(e) => handleUpdateEssayQuestionInModal(idx, 'content', e.target.value)}
                                   className="text-xs"
-                                  placeholder="Nhập nội dung đề bài câu hỏi tự luận..."
+                                  placeholder="Nhập nội dung đề bài (nhấn vào đây để mở Bàn phím Toán)..."
                                 />
                               </div>
 
                               <div className="space-y-1">
-                                <label className="text-[11px] font-semibold text-slate-600">Hướng dẫn giải & Barem biểu điểm:</label>
-                                <Textarea
+                                <MathTextarea
+                                  label="Hướng dẫn giải & Barem biểu điểm:"
                                   rows={2}
                                   value={eq.solution}
                                   onChange={(e) => handleUpdateEssayQuestionInModal(idx, 'solution', e.target.value)}
                                   className="text-xs"
-                                  placeholder="Nhập các bước giải và thang điểm chi tiết..."
+                                  placeholder="Nhập các bước giải và thang điểm chi tiết (hỗ trợ công thức LaTeX)..."
                                 />
+                              </div>
+
+                              {/* TẢI LÊN ẢNH ĐÁP ÁN CHO CÂU TỰ LUẬN TRONG MODAL */}
+                              <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                                <label className="text-[11px] font-semibold text-slate-600 flex items-center justify-between">
+                                  <span className="flex items-center gap-1">
+                                    <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
+                                    Ảnh đáp án / Sơ đồ / Barem chấm:
+                                  </span>
+                                  {eq.solution_image_url && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateEssayQuestionInModal(idx, 'solution_image_url', null)}
+                                      className="text-[10px] text-red-500 hover:underline flex items-center gap-0.5"
+                                    >
+                                      <Trash2 className="h-3 w-3" /> Xóa ảnh
+                                    </button>
+                                  )}
+                                </label>
+
+                                {eq.solution_image_url ? (
+                                  <div className="flex items-center gap-3 p-2 bg-emerald-50/70 border border-emerald-200 rounded-lg">
+                                    <img
+                                      src={eq.solution_image_url}
+                                      alt={`Đáp án câu ${idx + 1}`}
+                                      className="w-14 h-14 object-contain rounded border bg-white cursor-pointer"
+                                      onClick={() => window.open(eq.solution_image_url, '_blank')}
+                                      title="Nhấn để xem ảnh kích thước đầy đủ"
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-[11px] font-bold text-emerald-800">Đã đính kèm ảnh đáp án</p>
+                                      <a
+                                        href={eq.solution_image_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-[10px] text-emerald-700 hover:underline inline-flex items-center gap-1 mt-0.5 font-semibold"
+                                      >
+                                        <ExternalLink className="h-3 w-3" /> Xem ảnh gốc
+                                      </a>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="file"
+                                      id={`class-essay-sol-img-${idx}`}
+                                      accept="image/*"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0]
+                                        if (f) handleUploadSolutionImageInModal(idx, f)
+                                      }}
+                                      className="hidden"
+                                      disabled={isModalUploadingSolutionImg}
+                                    />
+                                    <label
+                                      htmlFor={`class-essay-sol-img-${idx}`}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer transition-colors shadow-2xs ${
+                                        isModalUploadingSolutionImg ? 'opacity-60 pointer-events-none' : ''
+                                      }`}
+                                    >
+                                      <ImageIcon className="h-3.5 w-3.5 text-slate-500" />
+                                      Tải lên ảnh đáp án
+                                    </label>
+                                    <span className="text-[10px] text-slate-400">Hỗ trợ PNG, JPG, JPEG</span>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -1851,7 +2221,7 @@ export default function AdminClassesPage() {
                     </div>
 
                     <p className="text-slate-600 text-[11px] leading-relaxed">
-                      Tải đề bài dạng file PDF lên để học sinh tải về xem đề thi, sau đó làm bài ra giấy/vở rồi chụp ảnh nộp lại để bạn chấm điểm trực tiếp.
+                      Tải đề bài dạng file PDF lên để học sinh tải về xem đề thi, sau đó làm bài ra giấy/vở rồi chụp ảnh nộp lại để bạn chấm điểm trực tiếp. Hoặc bạn có thể nhấn <strong>"Quét đề bằng AI"</strong> để AI tự động chuyển đổi file PDF thành đề thi tương tác online!
                     </p>
 
                     {!newExamPdfFile ? (
@@ -1890,7 +2260,24 @@ export default function AdminClassesPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => handleScanPdfInClassModal()}
+                            disabled={isModalScanningAi}
+                            className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold gap-1.5 h-8 shadow-xs"
+                          >
+                            {isModalScanningAi ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang quét AI...
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="h-3.5 w-3.5 text-amber-300" /> Quét PDF thành đề Online
+                              </>
+                            )}
+                          </Button>
                           <a
                             href={newExamPdfFile.dataUrl}
                             target="_blank"
@@ -2314,9 +2701,9 @@ export default function AdminClassesPage() {
                             )}
                           </div>
 
-                          <p className="text-xs text-slate-900 font-medium leading-relaxed mb-3">
-                            {q.content}
-                          </p>
+                          <div className="text-xs text-slate-900 font-medium leading-relaxed mb-3">
+                            <KaTeXRenderer content={q.content} />
+                          </div>
 
                           {q.image_url && (
                             <img
@@ -2348,7 +2735,9 @@ export default function AdminClassesPage() {
                                     <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center font-bold text-[10px] shrink-0">
                                       {opt.label}
                                     </span>
-                                    <span>{opt.content}</span>
+                                    <div className="text-xs">
+                                      <KaTeXRenderer content={opt.content} />
+                                    </div>
                                   </div>
 
                                   <div className="text-[10px] shrink-0 pl-2">
@@ -2378,7 +2767,9 @@ export default function AdminClassesPage() {
                               <span className="font-bold text-amber-900 flex items-center gap-1">
                                 <HelpCircle className="h-3.5 w-3.5 text-amber-600" /> Lời giải chi tiết:
                               </span>
-                              <p className="text-amber-800 leading-relaxed">{q.solution}</p>
+                              <div className="text-amber-800 leading-relaxed">
+                                <KaTeXRenderer content={q.solution} />
+                              </div>
                             </div>
                           )}
                         </div>

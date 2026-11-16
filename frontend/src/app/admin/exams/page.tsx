@@ -41,10 +41,16 @@ import {
   FileSignature,
   ListChecks,
   AlertCircle,
-  FileUp
+  FileUp,
+  ImageIcon,
+  ExternalLink,
+  Loader2
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { MathTextarea } from '@/components/math/MathTextarea'
+import { MathInput } from '@/components/math/MathInput'
+import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 import { useAuthStore } from '@/stores/authStore'
 
 export default function AdminExamsPage() {
@@ -61,10 +67,11 @@ export default function AdminExamsPage() {
   const [selectedExamDetail, setSelectedExamDetail] = useState<any>(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
 
-  // Dialog Tạo đề thi mới (Trắc nghiệm, Tự luận hoặc Upload PDF)
+  // Dialog Tạo đề thi mới (Trắc nghiệm, Tự luận, Hỗn hợp hoặc Upload PDF)
   const [createExamDialogOpen, setCreateExamDialogOpen] = useState(false)
-  const [examFormat, setExamFormat] = useState<'mcq' | 'essay' | 'pdf'>('mcq')
+  const [examFormat, setExamFormat] = useState<'mcq' | 'essay' | 'pdf' | 'hybrid'>('mcq')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isUploadingSolutionImg, setIsUploadingSolutionImg] = useState(false)
 
   // Form State chung
   const [title, setTitle] = useState('')
@@ -249,8 +256,8 @@ export default function AdminExamsPage() {
     )
   }
 
-  // Xử lý tải lên file PDF đề thi
-  const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Xử lý tải lên file PDF đề thi đẩy thẳng lên Cloudinary
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
@@ -265,27 +272,73 @@ export default function AdminExamsPage() {
       return
     }
 
-    setIsPdfUploading(true)
-    const reader = new FileReader()
-    reader.onload = () => {
+    try {
+      setIsPdfUploading(true)
+      toast.info(`Đang tải tệp PDF "${file.name}" lên Cloudinary...`)
+
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('folder', 'studymath/exams')
+      formData.append('resource_type', 'auto')
+
+      const res = await apiClient.post('/upload', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+        timeout: 120000,
+      })
+
+      const cloudUrl = res.data?.data?.url
+      if (!cloudUrl) {
+        throw new Error('Không nhận được liên kết từ Cloudinary.')
+      }
+
       const sizeMb = (file.size / (1024 * 1024)).toFixed(2)
       setPdfFile({
         name: file.name,
-        size: `${sizeMb} MB`,
-        dataUrl: reader.result as string,
+        size: `${sizeMb} MB (Đã lưu Cloudinary)`,
+        dataUrl: cloudUrl,
       })
+      toast.success(`Đã lưu file PDF lên đám mây Cloudinary thành công!`)
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.message || 'Tải file PDF lên Cloudinary thất bại.')
+    } finally {
       setIsPdfUploading(false)
-      toast.success(`Đã tải lên tệp PDF "${file.name}"!`)
     }
-    reader.onerror = () => {
-      toast.error('Lỗi khi đọc file PDF.')
-      setIsPdfUploading(false)
+  }
+
+  // Tải lên ảnh đáp án cho câu hỏi tự luận lên Cloudinary
+  const handleUploadSolutionImage = async (qIndex: number, file: File, isEssay: boolean = true) => {
+    try {
+      setIsUploadingSolutionImg(true)
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('folder', 'studymath/solutions')
+      toast.info('Đang tải ảnh đáp án lên Cloudinary...')
+
+      const res = await apiClient.post('/upload', formData)
+      const uploadedUrl = res.data?.data?.url
+      if (uploadedUrl) {
+        if (isEssay) {
+          setEssayQuestions((prev) =>
+            prev.map((q, i) => (i === qIndex ? { ...q, solution_image_url: uploadedUrl } : q))
+          )
+        } else {
+          setMcqQuestions((prev) =>
+            prev.map((q, i) => (i === qIndex ? { ...q, solution_image_url: uploadedUrl } : q))
+          )
+        }
+        toast.success('Đã tải lên ảnh đáp án thành công!')
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Tải ảnh đáp án lên Cloudinary thất bại.')
+    } finally {
+      setIsUploadingSolutionImg(false)
     }
-    reader.readAsDataURL(file)
   }
 
   // Reset form tạo đề
-  const handleOpenCreateDialog = (format: 'mcq' | 'essay' | 'pdf') => {
+  const handleOpenCreateDialog = (format: 'mcq' | 'essay' | 'pdf' | 'hybrid') => {
     setExamFormat(format)
     setTitle('')
     setGrade('9')
@@ -299,7 +352,7 @@ export default function AdminExamsPage() {
     setCreateExamDialogOpen(true)
   }
 
-  // Lưu Đề thi mới (Trắc nghiệm, Tự luận hoặc Đề PDF)
+  // Lưu Đề thi mới (Trắc nghiệm, Tự luận, Hỗn hợp hoặc Đề PDF)
   const handleSaveExam = async () => {
     if (!title.trim()) {
       toast.error('Vui lòng nhập tên đề thi!')
@@ -329,6 +382,27 @@ export default function AdminExamsPage() {
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
           pdf_url: pdfFile.dataUrl,
+        })
+      } else if (examFormat === 'hybrid') {
+        // Đề HỖN HỢP: Cả Trắc nghiệm lẫn Tự luận
+        if (mcqQuestions.length === 0 && essayQuestions.length === 0) {
+          toast.error('Đề thi hỗn hợp phải có ít nhất một câu hỏi!')
+          setIsSubmitting(false)
+          return
+        }
+
+        res = await apiClient.post('/exams', {
+          title: title.trim(),
+          grade: Number(grade),
+          duration_minutes: Number(duration),
+          total_score: Number(totalScore),
+          difficulty,
+          type: 'test',
+          visibility,
+          shared_emails: visibility === 'private' ? sharedEmails : undefined,
+          questions: mcqQuestions,
+          essay_questions: essayQuestions,
+          pdf_url: pdfFile?.dataUrl || undefined,
         })
       } else if (examFormat === 'mcq' && mcqMode === 'auto') {
         // Tự động sinh trắc nghiệm theo số lượng câu từ ngân hàng
@@ -445,6 +519,17 @@ export default function AdminExamsPage() {
     }
   }
 
+  // Admin từ chối duyệt đề thi
+  const handleRejectExam = async (exam: any) => {
+    try {
+      const res = await apiClient.patch(`/exams/${exam.id}/reject`, { reason: 'Chưa đạt chuẩn nội dung' })
+      toast.success(res.data?.message || `Đã từ chối duyệt đề thi "${exam.title}"!`)
+      fetchExams()
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Từ chối đề thi thất bại.')
+    }
+  }
+
   // Mở Dialog chia sẻ đề Private
   const handleOpenShareDialog = (exam: any) => {
     setSelectedExamForShare(exam)
@@ -521,6 +606,7 @@ export default function AdminExamsPage() {
   const filteredExams = exams.filter((e) => {
     if (activeTab === 'public') return e.is_public && e.status === 'published'
     if (activeTab === 'pending') return e.status === 'pending_review'
+    if (activeTab === 'rejected') return e.status === 'rejected'
     if (activeTab === 'private') return e.status === 'private'
     return true
   })
@@ -537,7 +623,7 @@ export default function AdminExamsPage() {
           <p className="text-xs text-slate-500 mt-1">
             {isTeacher
               ? 'Quản lý toàn bộ các đề thi do bạn biên soạn, tạo đề Trắc nghiệm & Tự luận, chuyển đổi Public / Private và chia sẻ cho học sinh'
-              : 'Quản lý, duyệt xuất bản đề thi từ giáo viên, tạo đề thi Trắc nghiệm & Tự luận toàn hệ thống'}
+              : 'Quản lý và duyệt xuất bản các đề thi giáo viên gửi yêu cầu công khai (Public) lên hệ thống'}
           </p>
         </div>
 
@@ -571,12 +657,27 @@ export default function AdminExamsPage() {
       {/* Filter Tabs */}
       <div className="flex items-center justify-between border-b pb-3">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid grid-cols-4 w-[480px]">
-            <TabsTrigger value="all" className="text-xs">Tất cả ({exams.length})</TabsTrigger>
-            <TabsTrigger value="public" className="text-xs">🌐 Công khai ({exams.filter((e) => e.is_public && e.status === 'published').length})</TabsTrigger>
-            <TabsTrigger value="pending" className="text-xs">⏳ Chờ duyệt ({exams.filter((e) => e.status === 'pending_review').length})</TabsTrigger>
-            <TabsTrigger value="private" className="text-xs">🔒 Riêng tư ({exams.filter((e) => e.status === 'private').length})</TabsTrigger>
-          </TabsList>
+          {isAdmin ? (
+            <TabsList className="grid grid-cols-4 w-[520px]">
+              <TabsTrigger value="all" className="text-xs">Tất cả ({exams.length})</TabsTrigger>
+              <TabsTrigger value="pending" className="text-xs font-semibold text-amber-700 data-[state=active]:text-amber-800">
+                ⏳ Chờ duyệt ({exams.filter((e) => e.status === 'pending_review').length})
+              </TabsTrigger>
+              <TabsTrigger value="public" className="text-xs">
+                🌐 Công khai ({exams.filter((e) => e.is_public && e.status === 'published').length})
+              </TabsTrigger>
+              <TabsTrigger value="rejected" className="text-xs text-rose-600 data-[state=active]:text-rose-700">
+                ❌ Bị từ chối ({exams.filter((e) => e.status === 'rejected').length})
+              </TabsTrigger>
+            </TabsList>
+          ) : (
+            <TabsList className="grid grid-cols-4 w-[480px]">
+              <TabsTrigger value="all" className="text-xs">Tất cả ({exams.length})</TabsTrigger>
+              <TabsTrigger value="public" className="text-xs">🌐 Công khai ({exams.filter((e) => e.is_public && e.status === 'published').length})</TabsTrigger>
+              <TabsTrigger value="pending" className="text-xs">⏳ Chờ duyệt ({exams.filter((e) => e.status === 'pending_review').length})</TabsTrigger>
+              <TabsTrigger value="private" className="text-xs">🔒 Riêng tư ({exams.filter((e) => e.status === 'private').length})</TabsTrigger>
+            </TabsList>
+          )}
         </Tabs>
       </div>
 
@@ -630,6 +731,10 @@ export default function AdminExamsPage() {
                   {exam.status === 'pending_review' ? (
                     <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] font-semibold flex items-center gap-1">
                       ⏳ Chờ duyệt
+                    </Badge>
+                  ) : exam.status === 'rejected' ? (
+                    <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[11px] font-semibold flex items-center gap-1">
+                      ❌ Bị từ chối
                     </Badge>
                   ) : exam.status === 'private' ? (
                     <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[11px] font-semibold flex items-center gap-1">
@@ -704,15 +809,25 @@ export default function AdminExamsPage() {
                       <Eye className="h-3.5 w-3.5" /> Xem chi tiết đề
                     </Button>
 
-                    {/* Nút Admin duyệt nếu đang chờ duyệt */}
+                    {/* Nút Admin duyệt hoặc từ chối nếu đang chờ duyệt */}
                     {isAdmin && exam.status === 'pending_review' ? (
-                      <Button
-                        size="sm"
-                        className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-                        onClick={() => handleApproveExam(exam)}
-                      >
-                        <CheckCircle className="h-3.5 w-3.5" /> Duyệt
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                          onClick={() => handleApproveExam(exam)}
+                        >
+                          <CheckCircle className="h-3.5 w-3.5" /> Duyệt
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-xs h-8 text-rose-600 hover:bg-rose-50 border-rose-200 gap-1"
+                          onClick={() => handleRejectExam(exam)}
+                        >
+                          <X className="h-3.5 w-3.5" /> Từ chối
+                        </Button>
+                      </div>
                     ) : null}
 
                     {/* Nút xóa */}
@@ -818,25 +933,41 @@ export default function AdminExamsPage() {
 
               {/* Nếu đề thi có đính kèm file PDF */}
               {selectedExamDetail.pdf_url && (
-                <div className="flex items-center justify-between p-3.5 bg-red-50/70 rounded-xl border border-red-200">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs shrink-0">
-                      PDF
+                <div className="space-y-3 p-4 bg-rose-50/60 rounded-2xl border border-rose-200 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+                        PDF
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          Tài liệu / Đề thi PDF (Lưu trên Cloudinary)
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Bạn có thể xem toàn bộ đề thi trực tiếp ngay bên dưới mà không cần tải về máy
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">File tài liệu / Đề thi PDF đính kèm</p>
-                      <p className="text-[11px] text-slate-500">Giáo viên và học sinh có thể xem hoặc tải file PDF về máy</p>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={selectedExamDetail.pdf_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-white hover:bg-rose-50 border border-rose-300 px-3 py-1.5 rounded-lg font-semibold shadow-2xs transition-colors"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> Mở tab riêng
+                      </a>
                     </div>
                   </div>
-                  <a
-                    href={selectedExamDetail.pdf_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    download={`${selectedExamDetail.title}.pdf`}
-                    className="inline-flex items-center gap-1.5 text-xs text-red-700 bg-white hover:bg-red-50 border border-red-300 px-3 py-1.5 rounded-lg font-semibold shadow-xs transition-colors"
-                  >
-                    <FileText className="h-4 w-4" /> Tải / Xem PDF
-                  </a>
+
+                  {/* KHUNG XEM TRỰC TIẾP FILE PDF TRÊN WEB */}
+                  <div className="w-full h-[650px] rounded-xl overflow-hidden border border-slate-300 bg-slate-100 shadow-inner">
+                    <iframe
+                      src={selectedExamDetail.pdf_url}
+                      className="w-full h-full border-none"
+                      title="Nội dung đề thi PDF"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -900,9 +1031,9 @@ export default function AdminExamsPage() {
                         </div>
 
                         {/* Nội dung đề bài */}
-                        <p className="text-xs text-slate-800 font-medium leading-relaxed">
-                          {q.content}
-                        </p>
+                        <div className="text-xs text-slate-800 font-medium leading-relaxed">
+                          <KaTeXRenderer content={q.content} />
+                        </div>
 
                         {/* Ảnh đính kèm câu hỏi nếu có */}
                         {q.image_url && (
@@ -925,7 +1056,9 @@ export default function AdminExamsPage() {
                                   <span className="w-5 h-5 rounded-full bg-slate-200/80 flex items-center justify-center font-bold text-[10px] shrink-0">
                                     {opt.label}
                                   </span>
-                                  <span>{opt.content}</span>
+                                  <div className="text-xs">
+                                    <KaTeXRenderer content={opt.content} />
+                                  </div>
                                 </div>
                                 {opt.is_correct && (
                                   <span className="text-[10px] text-emerald-700 font-bold shrink-0">
@@ -944,12 +1077,47 @@ export default function AdminExamsPage() {
                               <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
                               {isEssay ? 'Hướng dẫn giải & Barem biểu điểm:' : 'Lời giải chi tiết:'}
                             </span>
-                            <p className="text-amber-800 leading-relaxed whitespace-pre-line">{q.solution}</p>
+                            <div className="text-amber-800 leading-relaxed whitespace-pre-line">
+                              <KaTeXRenderer content={q.solution} />
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Ảnh đáp án / Barem chấm đính kèm nếu có */}
+                        {q.solution_image_url && (
+                          <div className="p-3 bg-emerald-50/80 border border-emerald-200/80 rounded-lg text-xs space-y-2">
+                            <span className="font-bold text-emerald-900 flex items-center gap-1.5">
+                              <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                              Ảnh đáp án & Barem chấm mẫu:
+                            </span>
+                            <div className="relative group max-w-sm rounded-lg overflow-hidden border border-emerald-200 bg-white p-1">
+                              <img
+                                src={q.solution_image_url}
+                                alt="Ảnh đáp án"
+                                className="w-full max-h-56 object-contain rounded-md"
+                              />
+                              <div className="pt-1.5 px-1 flex items-center justify-between">
+                                <span className="text-[10px] text-slate-500 font-medium">Barem ảnh Cloudinary</span>
+                                <a
+                                  href={q.solution_image_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:text-emerald-900 font-semibold"
+                                >
+                                  <ExternalLink className="h-3 w-3" /> Xem ảnh gốc
+                                </a>
+                              </div>
+                            </div>
                           </div>
                         )}
                       </div>
                     )
                   })
+                ) : selectedExamDetail.pdf_url ? (
+                  <div className="p-4 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <FileText className="h-4 w-4 text-rose-500" />
+                    Đề thi này được biên soạn dưới dạng tệp PDF nguyên bản. Bạn có thể theo dõi và xem chi tiết toàn bộ nội dung ở khung tài liệu phía trên.
+                  </div>
                 ) : (
                   <div className="p-8 text-center text-xs text-slate-400">
                     Đề thi hiện chưa có câu hỏi nào.
@@ -971,29 +1139,37 @@ export default function AdminExamsPage() {
       {/* DIALOG 2: TẠO ĐỀ THI MỚI (TRẮC NGHIỆM HOẶC TỰ LUẬN) */}
       {/* ========================================================================= */}
       <Dialog open={createExamDialogOpen} onOpenChange={setCreateExamDialogOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
+        <DialogContent
+          className="sm:max-w-3xl max-h-[92vh] overflow-y-auto"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               {examFormat === 'mcq' ? (
                 <><ListChecks className="h-5 w-5 text-indigo-600" /> Tạo đề thi Trắc nghiệm</>
               ) : examFormat === 'essay' ? (
                 <><FileSignature className="h-5 w-5 text-purple-600" /> Tạo đề thi Tự luận</>
+              ) : examFormat === 'hybrid' ? (
+                <><Sparkles className="h-5 w-5 text-indigo-600" /> Đề thi Hỗn hợp (Trắc nghiệm & Tự luận)</>
               ) : (
                 <><FileUp className="h-5 w-5 text-rose-600" /> Tạo đề thi từ File PDF</>
               )}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              {examFormat === 'mcq'
+              {examFormat === 'hybrid'
+                ? 'Đề thi tích hợp cả câu hỏi Trắc nghiệm và Tự luận (do Gemini AI quét hoặc bạn tự cấu hình)'
+                : examFormat === 'mcq'
                 ? 'Thiết lập đề thi trắc nghiệm (tự động sinh theo số câu từ ngân hàng hoặc thủ công)'
                 : examFormat === 'essay'
-                ? 'Nhập danh sách câu hỏi tự luận, thang điểm từng câu và barem hướng dẫn chấm'
-                : 'Tải file đề thi PDF từ máy tính lên hệ thống để học sinh tải về xem đề và làm bài'}
+                ? 'Nhập danh sách câu hỏi tự luận, thang điểm từng câu và tải lên ảnh đáp án mẫu'
+                : 'Tải file đề thi PDF từ máy tính lên hệ thống để học sinh xem đề và làm bài'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
-            {/* Chuyển đổi định dạng đề: Trắc nghiệm / Tự luận / Đề PDF */}
-            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-xl">
+            {/* Chuyển đổi định dạng đề: Trắc nghiệm / Tự luận / Hỗn hợp / Đề PDF */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 bg-slate-100 rounded-xl">
               <button
                 type="button"
                 onClick={() => setExamFormat('mcq')}
@@ -1014,12 +1190,21 @@ export default function AdminExamsPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setExamFormat('hybrid')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  examFormat === 'hybrid' ? 'bg-white text-indigo-800 shadow-xs ring-1 ring-indigo-400' : 'text-slate-600'
+                }`}
+              >
+                <Sparkles className="h-4 w-4 text-purple-600" /> Hỗn hợp (TN & TL)
+              </button>
+              <button
+                type="button"
                 onClick={() => setExamFormat('pdf')}
                 className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                   examFormat === 'pdf' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                <FileUp className="h-4 w-4 text-rose-600" /> Tải file PDF
+                <FileUp className="h-4 w-4 text-rose-600" /> Chỉ file PDF
               </button>
             </div>
 
@@ -1074,8 +1259,8 @@ export default function AdminExamsPage() {
               </div>
             </div>
 
-            {/* ĐỐI VỚI ĐỀ TRẮC NGHIỆM */}
-            {examFormat === 'mcq' && (
+            {/* ĐỐI VỚI ĐỀ TRẮC NGHIỆM HOẶC HỖN HỢP */}
+            {(examFormat === 'mcq' || examFormat === 'hybrid') && (
               <div className="border border-indigo-100 bg-indigo-50/30 p-3.5 rounded-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-indigo-950">⚙️ Cấu hình sinh đề trắc nghiệm:</span>
@@ -1205,24 +1390,22 @@ export default function AdminExamsPage() {
                               </div>
                             </div>
 
-                            {/* Nội dung câu hỏi */}
+                            {/* Nội dung câu hỏi với Bàn phím ảo iMathEQ */}
                             <div className="space-y-1">
-                              <label className="text-[11px] font-semibold text-slate-600">
-                                Nội dung câu hỏi *
-                              </label>
-                              <Textarea
+                              <MathTextarea
+                                label="Nội dung câu hỏi *"
                                 rows={2}
                                 value={q.content}
                                 onChange={(e) => handleUpdateMcqField(qIdx, 'content', e.target.value)}
                                 className="text-xs"
-                                placeholder={`Nhập nội dung câu hỏi ${qIdx + 1}...`}
+                                placeholder={`Nhập nội dung câu hỏi ${qIdx + 1} (nhấn vào đây để hiện Bàn phím Toán học)...`}
                               />
                             </div>
 
                             {/* 4 Phương án lựa chọn */}
                             <div className="space-y-1.5">
                               <label className="text-[11px] font-semibold text-slate-600 flex items-center justify-between">
-                                <span>Các phương án lựa chọn (Click vào khung hoặc chữ để chọn đáp án ĐÚNG):</span>
+                                <span>Các phương án lựa chọn (Click vào khung để chọn đáp án ĐÚNG, click vào ô để gõ công thức):</span>
                                 <span className="text-[10px] text-indigo-600 font-semibold">
                                   Đáp án đúng: <strong>{q.options.find((o: any) => o.is_correct)?.label || 'Chưa chọn'}</strong>
                                 </span>
@@ -1252,13 +1435,14 @@ export default function AdminExamsPage() {
                                         {opt.label}
                                       </div>
 
-                                      <Input
-                                        value={opt.content}
-                                        onClick={(e) => e.stopPropagation()}
-                                        onChange={(e) => handleUpdateMcqOption(qIdx, optIdx, e.target.value)}
-                                        placeholder={`Nội dung phương án ${opt.label}...`}
-                                        className="h-7 text-xs bg-white flex-1"
-                                      />
+                                      <div className="flex-1" onClick={(e) => e.stopPropagation()}>
+                                        <MathInput
+                                          value={opt.content}
+                                          onChange={(e) => handleUpdateMcqOption(qIdx, optIdx, e.target.value)}
+                                          placeholder={`Phương án ${opt.label}...`}
+                                          className="h-7 text-xs bg-white"
+                                        />
+                                      </div>
 
                                       {isCorrect && (
                                         <Badge className="bg-emerald-600 text-white text-[9px] py-0 px-1.5 shrink-0">
@@ -1326,48 +1510,60 @@ export default function AdminExamsPage() {
                     </label>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between p-3.5 bg-white rounded-xl border border-rose-300 shadow-xs">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-lg bg-rose-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-                        PDF
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between p-3.5 bg-white rounded-xl border border-rose-300 shadow-xs">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-lg bg-rose-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+                          PDF
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">{pdfFile.name}</p>
+                          <p className="text-[11px] text-slate-400 font-medium">{pdfFile.size} • Đã lưu Cloudinary</p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate">{pdfFile.name}</p>
-                        <p className="text-[11px] text-slate-400 font-medium">{pdfFile.size} • Đã sẵn sàng xuất bản</p>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <a
+                          href={pdfFile.dataUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-lg font-semibold transition-colors"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" /> Mở tab riêng
+                        </a>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPdfFile(null)}
+                          className="text-red-500 hover:text-red-700 hover:bg-red-50 h-8 w-8 p-0"
+                          title="Xóa file PDF này"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={pdfFile.dataUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        download={pdfFile.name}
-                        className="inline-flex items-center gap-1 text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-lg font-semibold transition-colors"
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Xem trước PDF
-                      </a>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setPdfFile(null)}
-                        className="text-red-500 hover:text-red-700 hover:bg-red-50 h-8 w-8 p-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                    {/* Khung xem trước trực tiếp trên web */}
+                    <div className="w-full h-80 rounded-xl overflow-hidden border border-slate-300 bg-slate-100 shadow-inner">
+                      <iframe
+                        src={pdfFile.dataUrl}
+                        className="w-full h-full border-none"
+                        title="Xem trước PDF"
+                      />
                     </div>
                   </div>
                 )}
               </div>
             )}
 
-            {/* ĐỐI VỚI ĐỀ TỰ LUẬN: DANH SÁCH CÂU HỎI TỰ LUẬN */}
-            {examFormat === 'essay' && (
+            {/* ĐỐI VỚI ĐỀ TỰ LUẬN HOẶC HỖN HỢP: DANH SÁCH CÂU HỎI TỰ LUẬN */}
+            {(examFormat === 'essay' || examFormat === 'hybrid') && (
               <div className="border border-purple-100 bg-purple-50/30 p-3.5 rounded-xl space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-purple-950">
-                    ✍️ Danh sách các câu hỏi tự luận ({essayQuestions.length} câu):
+                  <span className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                    <FileSignature className="h-4 w-4 text-purple-600" />
+                    Danh sách các câu hỏi tự luận ({essayQuestions.length} câu):
                   </span>
                   <Button
                     type="button"
@@ -1379,11 +1575,11 @@ export default function AdminExamsPage() {
                   </Button>
                 </div>
 
-                <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
                   {essayQuestions.map((eq, idx) => (
-                    <div key={idx} className="border border-slate-200 bg-white rounded-lg p-3 space-y-2 text-xs">
+                    <div key={idx} className="border border-slate-200 bg-white rounded-lg p-3 space-y-2.5 text-xs shadow-2xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-800">Câu {idx + 1}</span>
+                        <span className="font-bold text-slate-800">Câu tự luận {idx + 1}</span>
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-1">
                             <span className="text-slate-500 text-[11px]">Điểm:</span>
@@ -1392,7 +1588,7 @@ export default function AdminExamsPage() {
                               step="0.5"
                               value={eq.score}
                               onChange={(e) => handleUpdateEssayQuestion(idx, 'score', Number(e.target.value))}
-                              className="w-16 h-7 text-xs font-bold"
+                              className="w-16 h-7 text-xs font-bold text-purple-700 text-center"
                             />
                           </div>
                           {essayQuestions.length > 1 && (
@@ -1409,25 +1605,91 @@ export default function AdminExamsPage() {
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-slate-600">Đề bài câu hỏi:</label>
-                        <Textarea
+                        <MathTextarea
+                          label="Đề bài câu hỏi tự luận *"
                           rows={2}
                           value={eq.content}
                           onChange={(e) => handleUpdateEssayQuestion(idx, 'content', e.target.value)}
                           className="text-xs"
-                          placeholder="Nhập nội dung câu hỏi..."
+                          placeholder="Nhập nội dung đề bài (nhấn vào đây để hiện Bàn phím Toán học)..."
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-slate-600">Hướng dẫn giải & Barem chấm điểm:</label>
-                        <Textarea
+                        <MathTextarea
+                          label="Hướng dẫn giải & Barem chấm điểm:"
                           rows={2}
                           value={eq.solution}
                           onChange={(e) => handleUpdateEssayQuestion(idx, 'solution', e.target.value)}
                           className="text-xs"
-                          placeholder="Nhập barem chấm điểm và các bước giải..."
+                          placeholder="Nhập barem chấm điểm và các bước giải (hỗ trợ công thức LaTeX)..."
                         />
+                      </div>
+
+                      {/* TẢI LÊN ẢNH ĐÁP ÁN CHO CÂU TỰ LUẬN */}
+                      <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                        <label className="text-[11px] font-semibold text-slate-600 flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
+                            Ảnh đáp án / Sơ đồ hình vẽ / Barem chấm (Cloudinary):
+                          </span>
+                          {eq.solution_image_url && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateEssayQuestion(idx, 'solution_image_url', null)}
+                              className="text-[10px] text-red-500 hover:underline flex items-center gap-0.5"
+                            >
+                              <Trash2 className="h-3 w-3" /> Xóa ảnh
+                            </button>
+                          )}
+                        </label>
+
+                        {eq.solution_image_url ? (
+                          <div className="flex items-center gap-3 p-2 bg-emerald-50/70 border border-emerald-200 rounded-lg">
+                            <img
+                              src={eq.solution_image_url}
+                              alt={`Đáp án câu ${idx + 1}`}
+                              className="w-16 h-16 object-contain rounded border bg-white cursor-pointer"
+                              onClick={() => window.open(eq.solution_image_url, '_blank')}
+                              title="Nhấn để xem kích thước đầy đủ"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[11px] font-bold text-emerald-800">Đã đính kèm ảnh đáp án</p>
+                              <a
+                                href={eq.solution_image_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] text-emerald-700 hover:underline inline-flex items-center gap-1 mt-0.5 font-semibold"
+                              >
+                                <ExternalLink className="h-3 w-3" /> Xem ảnh gốc
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="file"
+                              id={`essay-sol-img-${idx}`}
+                              accept="image/*"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0]
+                                if (f) handleUploadSolutionImage(idx, f, true)
+                              }}
+                              className="hidden"
+                              disabled={isUploadingSolutionImg}
+                            />
+                            <label
+                              htmlFor={`essay-sol-img-${idx}`}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer transition-colors shadow-2xs ${
+                                isUploadingSolutionImg ? 'opacity-60 pointer-events-none' : ''
+                              }`}
+                            >
+                              <ImageIcon className="h-3.5 w-3.5 text-slate-500" />
+                              Tải lên ảnh đáp án
+                            </label>
+                            <span className="text-[10px] text-slate-400">Hỗ trợ PNG, JPG, JPEG</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1482,15 +1744,14 @@ export default function AdminExamsPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <a
                         href={pdfFile.dataUrl}
                         target="_blank"
                         rel="noreferrer"
-                        download={pdfFile.name}
                         className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1.5 rounded-lg font-medium"
                       >
-                        <Eye className="h-3.5 w-3.5" /> Xem trước
+                        <ExternalLink className="h-3.5 w-3.5" /> Mở xem trực tiếp
                       </a>
                       <Button
                         type="button"
