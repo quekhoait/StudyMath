@@ -9,6 +9,7 @@ class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "mathmaster-secret-key-default")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "mathmaster-jwt-secret-key-default")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=7)
+    MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50MB cho upload file PDF & hình ảnh
 
     # -------------------------------------------------------------
     # Cấu hình Cơ sở dữ liệu: Hỗ trợ MySQL và SQLite
@@ -51,3 +52,6 @@ class Config:
     CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "")
     CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "")
     CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "")
+
+    # CORS Allowed Origins (ngăn cách bởi dấu phẩy nếu có nhiều domain)
+    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "")

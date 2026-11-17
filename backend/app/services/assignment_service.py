@@ -99,6 +99,13 @@ def get_assignments(user_id: int) -> list:
                 if my_sub.grade_obj:
                     sub_dict['feedback'] = my_sub.grade_obj.feedback
                     sub_dict['graded_at'] = my_sub.grade_obj.graded_at.strftime('%Y-%m-%d %H:%M') if my_sub.grade_obj.graded_at else None
+                # Đính kèm danh sách câu trả lời đã lưu để học sinh xem lại và chỉnh sửa khi chưa chấm
+                sub_dict['answers'] = {sa.question_id: sa.answer for sa in my_sub.answers}
+
+                # NẾU BÀI CHƯA ĐƯỢC GIÁO VIÊN CHẤM: Học sinh không thấy điểm số liền
+                if my_sub.status != 'graded':
+                    sub_dict['score'] = None
+
                 a_dict['my_submission'] = sub_dict
                 a_dict['my_submission_status'] = my_sub.status
             else:
@@ -219,6 +226,11 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
         raise AppException(ErrorCode.ASSIGNMENT_NOT_FOUND)
 
     sub = Submission.query.filter_by(assignment_id=assignment.id, student_id=user_id).first()
+    
+    # Nếu bài làm đã được giáo viên chấm điểm thì KHÔNG cho sửa
+    if sub and sub.status == 'graded':
+        raise AppException("Bài làm đã được giáo viên chấm điểm, bạn không thể chỉnh sửa bài nộp nữa.", status_code=400)
+
     if not sub:
         sub = Submission(
             assignment_id=assignment.id,
@@ -233,7 +245,7 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
     else:
         sub.submitted_at = datetime.utcnow()
         sub.status = 'submitted'
-        if data.get('file_url'):
+        if data.get('file_url') is not None:
             sub.file_url = data.get('file_url')
 
     if datetime.utcnow() > assignment.due_at:
@@ -270,12 +282,17 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
                 ans_record.is_correct = is_correct
                 ans_record.score = eq.score if is_correct else 0.0
 
+        # Lưu điểm trắc nghiệm nhưng để trạng thái là 'submitted' (Chờ giáo viên chấm / duyệt)
         score = round((correct_count / total_questions) * assignment.exam.total_score, 2) if total_questions > 0 else 0.0
         sub.score = score
-        sub.status = 'graded'
+        sub.status = 'submitted'
 
     db.session.commit()
-    return sub.to_dict()
+    res_dict = sub.to_dict()
+    # Nếu chưa chấm chính thức thì không trả điểm về cho học sinh ngay
+    if sub.status != 'graded':
+        res_dict['score'] = None
+    return res_dict
 
 
 def grade_submission(data: dict, grader_id: int) -> dict:
@@ -347,6 +364,7 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 'difficulty': q.difficulty,
                 'image_url': q.image_url,
                 'solution': q.solution,
+                'solution_image_url': getattr(q, 'solution_image_url', None),
                 'options': options_data,
                 'correct_answer': correct_opt.label if correct_opt else None,
                 'student_answer': student_answer,
@@ -377,6 +395,7 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 'difficulty': q.difficulty if q else 'medium',
                 'image_url': q.image_url if q else None,
                 'solution': q.solution if q else None,
+                'solution_image_url': getattr(q, 'solution_image_url', None) if q else None,
                 'options': options_data,
                 'correct_answer': correct_opt.label if correct_opt else None,
                 'student_answer': sa.answer,
@@ -385,6 +404,18 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 'max_score': sa.score or 1.0,
                 'feedback': sa.feedback
             })
+
+    is_student_ungraded = (current_user.role == 'student' and sub.status != 'graded')
+
+    if is_student_ungraded:
+        for qr in questions_review:
+            qr['is_correct'] = None
+            qr['correct_answer'] = None
+            qr['solution'] = None
+            qr['solution_image_url'] = None
+            qr['score'] = None
+            for opt in qr.get('options', []):
+                opt['is_correct'] = False
 
     total_mcq = len(questions_review)
     correct_mcq = sum(1 for q in questions_review if q.get('is_correct') is True)
@@ -408,18 +439,19 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
             'total_score': exam.total_score
         } if exam else None,
         'status': sub.status,
-        'score': sub.score,
+        'score': None if is_student_ungraded else sub.score,
         'file_url': sub.file_url,
         'started_at': sub.started_at.strftime('%Y-%m-%d %H:%M') if sub.started_at else None,
         'submitted_at': sub.submitted_at.strftime('%Y-%m-%d %H:%M') if sub.submitted_at else None,
         'is_late': sub.is_late,
-        'feedback': sub.grade_obj.feedback if sub.grade_obj else None,
-        'grade': sub.grade_obj.to_dict() if sub.grade_obj else None,
-        'stats': {
+        'feedback': None if is_student_ungraded else (sub.grade_obj.feedback if sub.grade_obj else None),
+        'grade': None if is_student_ungraded else (sub.grade_obj.to_dict() if sub.grade_obj else None),
+        'stats': None if is_student_ungraded else {
             'total_questions': total_mcq,
             'correct_count': correct_mcq,
             'wrong_count': wrong_mcq,
             'unanswered_count': unanswered_mcq
         },
+        'questions': questions_review,
         'questions_review': questions_review
     }

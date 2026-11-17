@@ -19,6 +19,7 @@ class Question(SoftDeleteModel):
     ai_generated = db.Column(db.Boolean, default=False)
     status = db.Column(db.String(50), default='published')  # 'draft', 'pending_review', 'published', 'rejected'
     solution = db.Column(db.Text, nullable=True)
+    solution_image_url = db.Column(db.Text, nullable=True)
 
     options = db.relationship('QuestionOption', backref='question', lazy=True, cascade='all, delete-orphan')
 
@@ -37,6 +38,7 @@ class Question(SoftDeleteModel):
             'ai_generated': self.ai_generated,
             'status': self.status,
             'solution': self.solution if include_correct else None,
+            'solution_image_url': self.solution_image_url if include_correct else None,
             'options': [opt.to_dict(include_correct) for opt in self.options],
             'created_at': self.created_at.isoformat() if self.created_at else None
         }

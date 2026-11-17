@@ -64,3 +64,19 @@ def delete_question(question_id: int) -> bool:
         raise AppException(ErrorCode.QUESTION_NOT_FOUND)
     return True
 
+
+def get_question_solution(question_id: int) -> dict:
+    q = Question.query.get(question_id)
+    if not q:
+        raise AppException(ErrorCode.QUESTION_NOT_FOUND)
+
+    correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
+    return {
+        'id': q.id,
+        'type': q.type,
+        'content': q.content,
+        'solution': q.solution,
+        'correct_answer': correct_opt,
+    }
+
+

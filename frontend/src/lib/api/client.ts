@@ -1,9 +1,16 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from "axios"
 import type { ApiError } from "@/types"
 
+// Chuẩn hóa Base URL: tự động thêm /api nếu cấu hình biến môi trường chỉ có domain
+const getApiBaseUrl = () => {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
+  const cleanUrl = envUrl.replace(/\/+$/, "")
+  return cleanUrl.endsWith("/api") ? cleanUrl : `${cleanUrl}/api`
+}
+
 // Tạo axios instance với cấu hình mặc định
 export const apiClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api",
+  baseURL: getApiBaseUrl(),
   withCredentials: true,
   headers: {
     "Content-Type": "application/json",

@@ -48,3 +48,15 @@ def delete_question(question_id):
         status_code=200
     )
 
+
+@question_api.route('/<int:question_id>/solution', methods=['GET'])
+def get_question_solution(question_id):
+    result = question_service.get_question_solution(question_id)
+    return NewPackage(
+        status=StatusResponse.SUCCESS,
+        message='Lấy đáp án và lời giải chi tiết thành công.',
+        data=result,
+        status_code=200
+    )
+
+

@@ -35,8 +35,15 @@ def filter_exams(
 
     # Quyền xem / quản lý đề thi:
     if current_user_role == 'admin':
-        # Admin thấy tất cả
-        pass
+        # Đối với Admin: chỉ nhìn thấy các đề mà giáo viên muốn chuyển qua public (chờ duyệt, đã công khai, bị từ chối)
+        # hoặc đề do chính Admin tạo, KHÔNG nhìn thấy các đề riêng tư (private) của giáo viên.
+        stmt = stmt.where(
+            or_(
+                Exam.created_by == current_user_id,
+                Exam.status.in_(['pending_review', 'published', 'rejected']),
+                Exam.is_public == True
+            )
+        )
     elif current_user_role == 'teacher':
         # Ở vai trò Giáo viên:
         # Nếu yêu cầu xem kho đề công khai:

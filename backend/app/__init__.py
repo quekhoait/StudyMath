@@ -1,4 +1,6 @@
-from flask import Flask, jsonify
+import os
+import re
+from flask import Flask, jsonify, request, make_response
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from app.config import Config
@@ -7,6 +9,26 @@ from app.controllers import controllers_blueprints
 from app.utils.exception import init_error_handlers
 from app.utils.json import NewPackage, StatusResponse
 from app.database import seed_initial_data
+
+
+class PrefixMiddleware:
+    """Tự động điều hướng các request không có tiền tố /api (ví dụ /auth/login) thành /api/auth/login"""
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        path_info = environ.get('PATH_INFO', '')
+        if not path_info.startswith('/api') and path_info not in ('/health', '/', ''):
+            known_prefixes = (
+                '/auth', '/exams', '/questions', '/assignments',
+                '/statistics', '/ai', '/users', '/classes',
+                '/upload', '/grades', '/subjects'
+            )
+            for prefix in known_prefixes:
+                if path_info.startswith(prefix):
+                    environ['PATH_INFO'] = '/api' + path_info
+                    break
+        return self.wsgi_app(environ, start_response)
 
 
 def ensure_mysql_database(uri: str):
@@ -49,8 +71,77 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    # Khởi tạo CORS cho phép Frontend truy cập
-    CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
+    # Middleware tự động điều hướng nếu gọi thiếu /api (ví dụ /auth/login -> /api/auth/login)
+    app.wsgi_app = PrefixMiddleware(app.wsgi_app)
+
+    # Danh sách các domain được phép truy cập CORS
+    allowed_origins = [
+        "https://study-math-two.vercel.app",
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
+        r"^https:\/\/.*\.vercel\.app$",
+        r"^https:\/\/.*\.onrender\.com$",
+    ]
+
+    custom_origins = os.getenv("CORS_ORIGINS") or app.config.get("CORS_ORIGINS", "")
+    if custom_origins:
+        for orig in custom_origins.split(","):
+            orig = orig.strip()
+            if orig and orig not in allowed_origins:
+                allowed_origins.append(orig)
+
+    # Khởi tạo CORS cho phép Frontend truy cập toàn diện mọi route
+    CORS(
+        app,
+        resources={
+            r"/*": {
+                "origins": allowed_origins,
+                "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "Accept"],
+                "expose_headers": ["Content-Type", "Authorization"],
+                "supports_credentials": True,
+                "max_age": 86400,
+            }
+        },
+    )
+
+    @app.before_request
+    def handle_preflight():
+        """Xử lý triệt để mọi OPTIONS preflight request cho CORS"""
+        if request.method == "OPTIONS":
+            response = make_response()
+            response.status_code = 204
+            origin = request.headers.get("Origin")
+            if origin:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Access-Control-Allow-Credentials"] = "true"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = request.headers.get(
+                    "Access-Control-Request-Headers", "Content-Type, Authorization, X-Requested-With, Accept"
+                )
+                response.headers["Access-Control-Max-Age"] = "86400"
+            return response
+
+    @app.after_request
+    def add_cors_headers(response):
+        """Bổ sung header CORS vào mọi response (kể cả response lỗi 4xx, 5xx)"""
+        origin = request.headers.get("Origin")
+        if origin:
+            is_allowed = (
+                origin in allowed_origins
+                or bool(re.match(r"^https:\/\/.*\.vercel\.app$", origin))
+                or bool(re.match(r"^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$", origin))
+                or bool(re.match(r"^https:\/\/.*\.onrender\.com$", origin))
+                or "*" in allowed_origins
+            )
+            if is_allowed:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Access-Control-Allow-Credentials"] = "true"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With, Accept"
+        return response
 
     # Tự động tạo MySQL database nếu cần
     ensure_mysql_database(app.config.get('SQLALCHEMY_DATABASE_URI', ''))

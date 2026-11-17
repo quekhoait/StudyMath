@@ -96,9 +96,7 @@ def get_exam_detail(exam_id: int, is_admin: bool = False, current_user: Optional
         user_email = current_user.email.strip().lower() if current_user else None
 
         can_access = False
-        if user_role == 'admin':
-            can_access = True
-        elif user_role == 'teacher' and exam.created_by == user_id:
+        if exam.created_by == user_id:
             can_access = True
         elif user_email and any(s.email == user_email for s in exam.shares):
             can_access = True
@@ -144,8 +142,15 @@ def create_exam(data: dict, user_id: int) -> dict:
     )
     exam = exam_repo.save(exam)
 
-    # Thêm câu hỏi (hỗ trợ cả câu hỏi đã có sẵn và câu hỏi tự luận mới)
-    raw_questions = data.get('essay_questions') or data.get('questions', [])
+    # Thêm câu hỏi (hỗ trợ cả câu hỏi trắc nghiệm và câu hỏi tự luận cùng lúc)
+    mcq_list = data.get('mcq_questions') or data.get('questions') or []
+    essay_list = data.get('essay_questions') or []
+
+    if mcq_list and essay_list and mcq_list != essay_list:
+        raw_questions = list(mcq_list) + list(essay_list)
+    else:
+        raw_questions = mcq_list or essay_list
+
     for idx, q_data in enumerate(raw_questions, start=1):
         q_id = q_data.get('id') or q_data.get('question_id')
         if q_id:
@@ -164,6 +169,7 @@ def create_exam(data: dict, user_id: int) -> dict:
             new_q = Question(
                 content=q_data.get('content').strip(),
                 solution=q_data.get('solution', '').strip(),
+                solution_image_url=q_data.get('solution_image_url'),
                 type=q_type,
                 difficulty=q_data.get('difficulty', exam.difficulty or 'medium'),
                 status='published',
@@ -494,9 +500,19 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
 
     db.session.commit()
 
+    user = user_repo.get_by_id(user_id)
+    review_data = None
+    try:
+        from app.services import assignment_service
+        review_data = assignment_service.get_submission_detail(sub.id, user)
+    except Exception:
+        pass
+
     return {
         'submission': sub.to_dict(),
+        'submission_id': sub.id,
         'score': score,
         'correct_count': correct_count,
-        'total_questions': total_questions
+        'total_questions': total_questions,
+        'review': review_data
     }

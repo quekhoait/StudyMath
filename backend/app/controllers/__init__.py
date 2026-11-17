@@ -7,6 +7,7 @@ from app.controllers.ai_controller import ai_api
 from app.controllers.user_controller import user_api
 from app.controllers.class_controller import class_api
 from app.controllers.grade_controller import grade_api
+from app.controllers.upload_controller import upload_api
 
 controllers_blueprints = [
     auth_api,
@@ -18,6 +19,7 @@ controllers_blueprints = [
     user_api,
     class_api,
     grade_api,
+    upload_api,
 ]
 
 __all__ = [
@@ -30,5 +32,6 @@ __all__ = [
     'user_api',
     'class_api',
     'grade_api',
+    'upload_api',
     'controllers_blueprints',
 ]
