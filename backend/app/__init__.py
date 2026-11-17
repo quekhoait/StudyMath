@@ -8,7 +8,6 @@ from app.models.base_model import db
 from app.controllers import controllers_blueprints
 from app.utils.exception import init_error_handlers
 from app.utils.json import NewPackage, StatusResponse
-from app.database import seed_initial_data
 
 
 class PrefixMiddleware:
@@ -183,6 +182,24 @@ def create_app(config_class=Config):
 
     with app.app_context():
         db.create_all()
-        seed_initial_data()
+        # Tự động đồng bộ các cột mới trong Model vào Database nếu chưa tồn tại
+        try:
+            from sqlalchemy import inspect, text
+            inspector = inspect(db.engine)
+            tables = inspector.get_table_names()
+            if 'questions' in tables:
+                q_cols = {c['name'] for c in inspector.get_columns('questions')}
+                if 'solution_image_url' not in q_cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE questions ADD COLUMN solution_image_url TEXT NULL"))
+                        conn.commit()
+            if 'exams' in tables:
+                e_cols = {c['name'] for c in inspector.get_columns('exams')}
+                if 'pdf_url' not in e_cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE exams ADD COLUMN pdf_url TEXT NULL"))
+                        conn.commit()
+        except Exception as e:
+            print(f"[*] auto_migrate warning: {e}")
 
     return app

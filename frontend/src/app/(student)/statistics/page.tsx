@@ -105,83 +105,83 @@ export default function StudentStatisticsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Thống kê kết quả luyện đề</h1>
-            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs font-semibold">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-50">Thống kê kết quả luyện đề</h1>
+            <Badge className="bg-blue-50 dark:bg-orange-500/10 text-blue-700 dark:text-orange-400 border-blue-200 dark:border-orange-500/30 text-xs font-semibold">
               Ngân hàng đề thi
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
             Tổng hợp kết quả các đề thi bạn đã làm trong ngân hàng đề, theo dõi tiến độ và xem lại đáp án chi tiết
           </p>
         </div>
 
-        <Button asChild variant="outline" size="sm" className="text-xs h-9 gap-1.5 rounded-xl font-medium">
+        <Button asChild variant="outline" size="sm" className="text-xs h-9 gap-1.5 rounded-xl font-medium dark:border-neutral-700 dark:text-neutral-200">
           <Link href="/exams">
-            <BookOpen className="h-3.5 w-3.5 text-blue-600" /> Đến Ngân hàng đề thi
+            <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-orange-400" /> Đến Ngân hàng đề thi
           </Link>
         </Button>
       </div>
 
       {/* Summary Score Metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white">
+        <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900">
           <CardContent className="p-4 space-y-1">
-            <span className="text-xs text-slate-500 font-medium">Điểm trung bình</span>
-            <div className="text-2xl font-bold text-blue-600">
+            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Điểm trung bình</span>
+            <div className="text-2xl font-bold text-blue-600 dark:text-orange-500">
               {stats.summary?.average_score || 0}
-              <span className="text-xs font-normal text-slate-400"> / 10đ</span>
+              <span className="text-xs font-normal text-slate-400 dark:text-neutral-500"> / 10đ</span>
             </div>
-            <span className="text-[11px] text-slate-400 block">Từ các đề trong Ngân hàng</span>
+            <span className="text-[11px] text-slate-400 dark:text-neutral-500 block">Từ các đề trong Ngân hàng</span>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white">
+        <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900">
           <CardContent className="p-4 space-y-1">
-            <span className="text-xs text-slate-500 font-medium">Số đề đã hoàn thành</span>
-            <div className="text-2xl font-bold text-slate-900">
+            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Số đề đã hoàn thành</span>
+            <div className="text-2xl font-bold text-slate-900 dark:text-neutral-50">
               {stats.summary?.total_exams_done || 0}
             </div>
-            <span className="text-[11px] text-emerald-600 font-medium block">Đề thi công khai</span>
+            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium block">Đề thi công khai</span>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white">
+        <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900">
           <CardContent className="p-4 space-y-1">
-            <span className="text-xs text-slate-500 font-medium">Tỷ lệ chính xác</span>
-            <div className="text-2xl font-bold text-emerald-600">
+            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Tỷ lệ chính xác</span>
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {stats.summary?.accuracy_rate || 0}%
             </div>
-            <span className="text-[11px] text-slate-400 block">
+            <span className="text-[11px] text-slate-400 dark:text-neutral-500 block">
               {stats.summary?.correct_questions || 0}/{stats.summary?.total_questions || 0} câu đúng
             </span>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white">
+        <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900">
           <CardContent className="p-4 space-y-1">
-            <span className="text-xs text-slate-500 font-medium">Điểm cao nhất</span>
-            <div className="text-2xl font-bold text-purple-600">
+            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Điểm cao nhất</span>
+            <div className="text-2xl font-bold text-purple-600 dark:text-orange-400">
               {stats.summary?.highest_score || 0}
-              <span className="text-xs font-normal text-slate-400"> / 10đ</span>
+              <span className="text-xs font-normal text-slate-400 dark:text-neutral-500"> / 10đ</span>
             </div>
-            <span className="text-[11px] text-purple-600 font-medium block">Kỷ lục bài thi</span>
+            <span className="text-[11px] text-purple-600 dark:text-orange-400 font-medium block">Kỷ lục bài thi</span>
           </CardContent>
         </Card>
       </div>
 
       {/* Main Section: Exam Bank Practice History */}
-      <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white overflow-hidden">
-        <CardHeader className="border-b border-slate-100 pb-4">
+      <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900 overflow-hidden">
+        <CardHeader className="border-b border-slate-100 dark:border-neutral-800 pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-blue-600" /> Lịch sử luyện đề trong Ngân hàng đề thi
+              <CardTitle className="text-base font-bold text-slate-900 dark:text-neutral-50 flex items-center gap-2">
+                <Layers className="h-4 w-4 text-blue-600 dark:text-orange-500" /> Lịch sử luyện đề trong Ngân hàng đề thi
               </CardTitle>
-              <CardDescription className="text-xs text-slate-500 mt-0.5">
+              <CardDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                 Danh sách các bài thi đã nộp. Nhấn &quot;Xem lại bài làm&quot; để đối chiếu câu đã chọn và đáp án đúng.
               </CardDescription>
             </div>
-            <Badge variant="outline" className="text-xs text-slate-500 font-normal self-start sm:self-auto">
+            <Badge variant="outline" className="text-xs text-slate-500 dark:text-neutral-400 font-normal self-start sm:self-auto">
               {stats.history?.length || 0} lượt làm bài
             </Badge>
           </div>
@@ -295,12 +295,12 @@ export default function StudentStatisticsPage() {
 
       {/* Topic Mastery Progress & AI Insights */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border-slate-200/90 shadow-sm rounded-2xl bg-white">
+        <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl bg-white dark:bg-neutral-900">
           <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-indigo-600" /> Năng lực theo Mức độ kiến thức
+            <CardTitle className="text-base font-bold text-slate-900 dark:text-neutral-50 flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-indigo-600 dark:text-orange-400" /> Năng lực theo Mức độ kiến thức
             </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
+            <CardDescription className="text-xs text-slate-500 dark:text-neutral-400">
               Tỷ lệ làm đúng các câu hỏi theo từng cấp độ tư duy từ các bài luyện đề
             </CardDescription>
           </CardHeader>
@@ -308,10 +308,10 @@ export default function StudentStatisticsPage() {
             {stats.topic_performance?.map((tp: any, index: number) => (
               <div key={index} className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold text-slate-800">{tp.name}</span>
+                  <span className="font-semibold text-slate-800 dark:text-neutral-200">{tp.name}</span>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-700">{tp.mastery}%</span>
-                    <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                    <span className="font-bold text-slate-700 dark:text-neutral-300">{tp.mastery}%</span>
+                    <Badge variant="outline" className="text-[10px] py-0 px-1.5 dark:border-neutral-700 dark:text-neutral-300">
                       {tp.status}
                     </Badge>
                   </div>
@@ -322,19 +322,19 @@ export default function StudentStatisticsPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-blue-200 bg-blue-50/40 rounded-2xl">
+        <Card className="border-blue-200 dark:border-orange-500/30 bg-blue-50/40 dark:bg-orange-500/10 rounded-2xl">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-bold text-blue-900 flex items-center gap-2">
-              <BrainCircuit className="h-4 w-4 text-blue-600" /> Lời khuyên cá nhân hóa từ AI MathBot
+            <CardTitle className="text-sm font-bold text-blue-900 dark:text-orange-400 flex items-center gap-2">
+              <BrainCircuit className="h-4 w-4 text-blue-600 dark:text-orange-400" /> Lời khuyên cá nhân hóa từ AI MathBot
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3 text-xs text-blue-800">
+          <CardContent className="space-y-3 text-xs text-blue-800 dark:text-neutral-300">
             <p className="leading-relaxed">
               Dựa trên kết quả luyện đề trong Ngân hàng đề thi, bạn đang duy trì phong độ tốt với điểm trung bình{' '}
-              <strong>{stats.summary?.average_score || 0}đ</strong>. Để nâng cao điểm số lên mức tối đa, hãy chú ý xem lại các câu sai trong từng đề thi để nắm vững phương pháp giải chi tiết.
+              <strong className="text-blue-950 dark:text-orange-400">{stats.summary?.average_score || 0}đ</strong>. Để nâng cao điểm số lên mức tối đa, hãy chú ý xem lại các câu sai trong từng đề thi để nắm vững phương pháp giải chi tiết.
             </p>
             <div className="pt-1">
-              <Link href="/exams" className="text-blue-700 font-bold hover:underline inline-flex items-center gap-1">
+              <Link href="/exams" className="text-blue-700 dark:text-orange-400 font-bold hover:underline inline-flex items-center gap-1">
                 Luyện thêm đề thi mới trong Ngân hàng →
               </Link>
             </div>
@@ -344,21 +344,21 @@ export default function StudentStatisticsPage() {
 
       {/* Review Dialog: Xem lại bài đã làm, câu đã chọn & đáp án đúng */}
       <Dialog open={reviewModalOpen} onOpenChange={setReviewModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[88vh] flex flex-col p-6">
-          <DialogHeader className="border-b border-slate-100 pb-3">
+        <DialogContent className="max-w-3xl max-h-[88vh] flex flex-col p-6 bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
+          <DialogHeader className="border-b border-slate-100 dark:border-neutral-800 pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <DialogTitle className="text-base font-bold text-slate-900 leading-snug">
+                <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-50 leading-snug">
                   Xem lại bài làm: {selectedSubmission?.exam_title}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                   Đối chiếu câu trả lời bạn đã chọn với đáp án chính xác của hệ thống
                 </DialogDescription>
               </div>
 
               {selectedSubmission && (
                 <div className="flex items-center gap-2 shrink-0">
-                  <Badge className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-bold px-3 py-1">
+                  <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-xs font-bold px-3 py-1">
                     Điểm số: {selectedSubmission.score} / {selectedSubmission.total_score || 10}đ
                   </Badge>
                 </div>
@@ -370,7 +370,7 @@ export default function StudentStatisticsPage() {
               <Button
                 variant={filterWrongOnly === 'all' ? 'default' : 'outline'}
                 size="sm"
-                className="text-xs h-7 px-3 rounded-lg"
+                className="text-xs h-7 px-3 rounded-lg dark:border-neutral-700"
                 onClick={() => setFilterWrongOnly('all')}
               >
                 Tất cả ({allReviewQuestions.length})
@@ -378,7 +378,7 @@ export default function StudentStatisticsPage() {
               <Button
                 variant={filterWrongOnly === 'wrong' ? 'default' : 'outline'}
                 size="sm"
-                className="text-xs h-7 px-3 rounded-lg text-rose-700 border-rose-200 hover:bg-rose-50"
+                className="text-xs h-7 px-3 rounded-lg text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                 onClick={() => setFilterWrongOnly('wrong')}
               >
                 <XCircle className="h-3 w-3 mr-1" />
@@ -387,7 +387,7 @@ export default function StudentStatisticsPage() {
               <Button
                 variant={filterWrongOnly === 'correct' ? 'default' : 'outline'}
                 size="sm"
-                className="text-xs h-7 px-3 rounded-lg text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                className="text-xs h-7 px-3 rounded-lg text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
                 onClick={() => setFilterWrongOnly('correct')}
               >
                 <CheckCircle2 className="h-3 w-3 mr-1" />

@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
 
@@ -66,20 +67,20 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
+    <div className="min-h-screen bg-neutral-100 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-50 flex transition-colors">
       {/* Sidebar Desktop */}
-      <aside className="hidden lg:flex flex-col w-64 bg-slate-900 text-white fixed inset-y-0 z-30">
+      <aside className="hidden lg:flex flex-col w-64 bg-neutral-900 border-r border-neutral-800 text-neutral-50 fixed inset-y-0 z-30 transition-colors">
         {/* Brand */}
-        <div className="h-16 flex items-center px-6 border-b border-slate-800 gap-2.5">
-          <div className="h-9 w-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/30">
+        <div className="h-16 flex items-center px-6 border-b border-neutral-800 gap-2.5">
+          <div className="h-9 w-9 rounded-xl bg-orange-500 flex items-center justify-center text-white shadow-md shadow-orange-500/25 transition-colors">
             <GraduationCap className="h-5 w-5" />
           </div>
           <div>
             <span className="font-bold text-white text-base tracking-tight">
-              Math<span className="text-blue-400">Master</span>
+              Math<span className="text-orange-500">Master</span>
             </span>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <Badge variant="outline" className="text-[9px] border-blue-400/40 text-blue-300 py-0 px-1">
+              <Badge variant="outline" className="text-[9px] border-orange-500/30 text-orange-400 bg-orange-500/10 py-0 px-1">
                 {isTeacher ? 'Giảng viên' : 'Quản trị viên'}
               </Badge>
             </div>
@@ -95,16 +96,16 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                   isActive
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25'
+                    : 'text-neutral-400 hover:bg-neutral-800 hover:text-neutral-50'
                 }`}
               >
-                <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-neutral-500'}`} />
                 <span className="flex-1">{item.label}</span>
                 {item.badge && (
-                  <span className="text-[9px] bg-blue-500/20 text-blue-300 font-bold px-1.5 py-0.5 rounded-full border border-blue-400/30">
+                  <span className="text-[9px] bg-orange-500/20 text-orange-400 font-bold px-1.5 py-0.5 rounded-full border border-orange-500/30">
                     {item.badge}
                   </span>
                 )}
@@ -114,24 +115,24 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* User Card */}
-        <div className="p-4 border-t border-slate-800 flex items-center justify-between">
+        <div className="p-4 border-t border-neutral-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Avatar className="h-9 w-9 border border-slate-700">
+            <Avatar className="h-9 w-9 border border-neutral-700">
               <AvatarImage src={user?.avatar || undefined} />
-              <AvatarFallback className="bg-blue-600 text-white font-bold text-xs">
+              <AvatarFallback className="bg-orange-500 text-white font-bold text-xs">
                 {user?.name?.charAt(0)?.toUpperCase() || 'U'}
               </AvatarFallback>
             </Avatar>
             <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-white truncate max-w-[120px]">{user?.name || 'Người dùng'}</p>
-              <p className="text-[10px] text-slate-400 capitalize">{user?.role || 'Guest'}</p>
+              <p className="text-xs font-semibold text-neutral-100 truncate max-w-[120px]">{user?.name || 'Người dùng'}</p>
+              <p className="text-[10px] text-neutral-400 capitalize">{user?.role || 'Guest'}</p>
             </div>
           </div>
           <Button
             variant="ghost"
             size="icon"
             onClick={handleLogout}
-            className="text-slate-400 hover:text-rose-400 hover:bg-slate-800 h-8 w-8 rounded-lg"
+            className="text-neutral-400 hover:text-orange-500 hover:bg-neutral-800 h-8 w-8 rounded-lg"
             title="Đăng xuất"
           >
             <LogOut className="h-4 w-4" />
@@ -142,35 +143,38 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-slate-200/80 sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between">
+        <header className="h-16 bg-white dark:bg-neutral-900/95 backdrop-blur border-b border-neutral-200 dark:border-neutral-800 sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between transition-colors">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden text-slate-600"
+              className="lg:hidden text-neutral-600 dark:text-neutral-400"
               onClick={() => setMobileOpen(!mobileOpen)}
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </Button>
-            <div className="text-xs font-semibold text-slate-500 hidden sm:block">
+            <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 hidden sm:block">
               Hệ thống Giáo dục Trực tuyến MathMaster
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-700 h-8 w-8 relative">
+          <div className="flex items-center gap-2.5">
+            {/* Theme Toggle Button */}
+            <ThemeToggle />
+
+            <Button variant="ghost" size="icon" className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 h-8 w-8 relative">
               <Bell className="h-4 w-4" />
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-blue-600 ring-2 ring-white" />
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-white dark:ring-neutral-900" />
             </Button>
-            <div className="h-4 w-px bg-slate-200" />
+            <div className="h-4 w-px bg-neutral-200 dark:bg-neutral-800" />
             <div className="flex items-center gap-2">
-              <Avatar className="h-8 w-8 border border-slate-200">
+              <Avatar className="h-8 w-8 border border-neutral-200 dark:border-neutral-700">
                 <AvatarImage src={user?.avatar || undefined} />
-                <AvatarFallback className="bg-slate-100 text-slate-700 font-bold text-xs">
+                <AvatarFallback className="bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-xs">
                   {user?.name?.charAt(0)?.toUpperCase() || 'U'}
                 </AvatarFallback>
               </Avatar>
-              <span className="text-xs font-semibold text-slate-800 hidden md:block">
+              <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 hidden md:block">
                 {user?.name || 'Tài khoản'}
               </span>
             </div>
@@ -179,10 +183,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Navigation Drawer */}
         {mobileOpen && (
-          <div className="lg:hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm">
-            <div className="w-64 bg-slate-900 h-full p-4 flex flex-col">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-                <span className="font-bold text-white text-base">MathMaster</span>
+          <div className="lg:hidden fixed inset-0 z-40 bg-neutral-950/50 backdrop-blur-sm">
+            <div className="w-64 bg-neutral-900 border-r border-neutral-800 h-full p-4 flex flex-col transition-colors">
+              <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
+                <span className="font-bold text-white text-base">
+                  Math<span className="text-orange-500">Master</span>
+                </span>
                 <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)} className="text-white">
                   <X className="h-5 w-5" />
                 </Button>
@@ -197,7 +203,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       onClick={() => setMobileOpen(false)}
                       className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold ${
-                        isActive ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                        isActive ? 'bg-orange-500 text-white' : 'text-neutral-400 hover:bg-neutral-800 hover:text-neutral-50'
                       }`}
                     >
                       <Icon className="h-4 w-4" />

@@ -12,15 +12,21 @@ interface RegisterRequest {
   name: string
   email: string
   password: string
+  otp?: string
   password_confirmation?: string
   role?: string
 }
 
 // Interface cho response auth
 interface AuthResponse {
-  token: string
-  user: User
+  token?: string
+  user?: User
   message?: string
+  requires_role?: boolean
+  email?: string
+  name?: string
+  avatar?: string
+  credential?: string
 }
 
 // Interface cho cập nhật profile
@@ -48,16 +54,31 @@ export async function login(email: string, password: string): Promise<AuthRespon
 }
 
 /**
- * Đăng ký tài khoản mới
+ * Gửi mã OTP xác thực email
+ */
+export async function sendOtp(email: string): Promise<{ message: string }> {
+  return api.post<{ message: string }>("/auth/send-otp", { email })
+}
+
+/**
+ * Xác thực mã OTP của email
+ */
+export async function verifyOtp(email: string, otp: string): Promise<{ verified: boolean; message: string }> {
+  return api.post<{ verified: boolean; message: string }>("/auth/verify-otp", { email, otp })
+}
+
+/**
+ * Đăng ký tài khoản mới (hỗ trợ kèm mã xác thực OTP)
  */
 export async function register(
   name: string,
   email: string,
   password: string,
   password_confirmation?: string,
-  role?: string
+  role?: string,
+  otp?: string
 ): Promise<AuthResponse> {
-  const data: RegisterRequest = { name, email, password, password_confirmation, role }
+  const data: RegisterRequest = { name, email, password, password_confirmation, role, otp }
   const res = await api.post<any>("/auth/register", data)
   return {
     token: res.token || res.data?.token,
@@ -69,13 +90,19 @@ export async function register(
 /**
  * Đăng nhập bằng Google OAuth
  * @param credential - ID token từ Google Identity Services
+ * @param role - Vai trò tùy chọn ('student' | 'teacher') nếu tạo tài khoản mới
  */
-export async function loginWithGoogle(credential: string): Promise<AuthResponse> {
-  const res = await api.post<any>("/auth/google", { credential })
+export async function loginWithGoogle(credential: string, role?: string): Promise<AuthResponse> {
+  const res = await api.post<any>("/auth/google", { credential, role })
   return {
     token: res.token || res.data?.token,
     user: res.user || res.data?.user,
-    message: res.message
+    message: res.message,
+    requires_role: res.requires_role ?? res.data?.requires_role,
+    name: res.name ?? res.data?.name,
+    email: res.email ?? res.data?.email,
+    avatar: res.avatar ?? res.data?.avatar,
+    credential: res.credential ?? res.data?.credential ?? credential,
   }
 }
 
@@ -131,6 +158,8 @@ export async function checkEmail(email: string): Promise<{ exists: boolean }> {
 export const authApi = {
   login,
   register,
+  sendOtp,
+  verifyOtp,
   loginWithGoogle,
   logout,
   getMe,

@@ -138,14 +138,14 @@ export default function AdminQuestionsPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ngân hàng Câu hỏi</h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-50">Ngân hàng Câu hỏi</h1>
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
             Quản trị câu hỏi phân loại theo khối lớp, mức độ và công thức Toán KaTeX
           </p>
         </div>
 
         <Button
-          className="bg-blue-600 hover:bg-blue-700 text-white text-xs gap-1.5 h-10"
+          className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs gap-1.5 h-10 font-semibold"
           onClick={() => setDialogOpen(true)}
         >
           <Plus className="h-4 w-4" /> Thêm câu hỏi mới
@@ -155,24 +155,24 @@ export default function AdminQuestionsPage() {
       {/* Questions List */}
       <div className="space-y-4">
         {questions.map((q, idx) => (
-          <Card key={q.id} className="border-slate-200 shadow-sm rounded-2xl">
+          <Card key={q.id} className="border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm rounded-2xl">
             <CardHeader className="pb-3 flex flex-row items-center justify-between">
               <div className="flex items-center gap-2">
-                <Badge variant="secondary" className="text-xs font-semibold">Lớp {q.grade || 9}</Badge>
-                <Badge variant="outline" className="text-xs uppercase text-slate-500">{q.difficulty}</Badge>
-                <Badge variant="outline" className="text-xs text-blue-600">{q.type}</Badge>
+                <Badge variant="secondary" className="text-xs font-semibold dark:bg-neutral-800 dark:text-neutral-200">Lớp {q.grade || 9}</Badge>
+                <Badge variant="outline" className="text-xs uppercase text-slate-500 dark:text-neutral-400 dark:border-neutral-700">{q.difficulty}</Badge>
+                <Badge variant="outline" className="text-xs text-blue-600 dark:text-orange-400 dark:border-orange-500/30 dark:bg-orange-500/10">{q.type}</Badge>
               </div>
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-red-500 hover:text-red-700 h-8 text-xs"
+                className="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 h-8 text-xs"
                 onClick={() => handleDelete(q.id)}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </CardHeader>
             <CardContent className="space-y-4 text-xs sm:text-sm">
-              <div className="font-medium text-slate-800">
+              <div className="font-medium text-slate-800 dark:text-neutral-100">
                 <KaTeXRenderer content={q.content} />
               </div>
 
@@ -182,8 +182,10 @@ export default function AdminQuestionsPage() {
                   {q.options.map((opt: any) => (
                     <div
                       key={opt.label}
-                      className={`p-2.5 rounded-xl border flex items-center gap-2 ${
-                        opt.is_correct ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-bold' : 'border-slate-100 bg-slate-50/50'
+                      className={`p-2.5 rounded-xl border flex items-center gap-2 text-slate-700 dark:text-neutral-200 ${
+                        opt.is_correct
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500 text-emerald-900 dark:text-emerald-200 font-bold'
+                          : 'border-slate-100 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-800/60'
                       }`}
                     >
                       <span>{opt.label}.</span>
@@ -195,7 +197,7 @@ export default function AdminQuestionsPage() {
 
               {/* Solution */}
               {q.solution && (
-                <div className="mt-2 p-3 rounded-xl bg-blue-50/60 border border-blue-100 text-xs text-blue-900">
+                <div className="mt-2 p-3 rounded-xl bg-blue-50/60 dark:bg-orange-500/10 border border-blue-100 dark:border-orange-500/20 text-xs text-blue-900 dark:text-orange-300">
                   <span className="font-bold">Lời giải: </span>
                   <KaTeXRenderer content={q.solution} />
                 </div>
@@ -208,7 +210,7 @@ export default function AdminQuestionsPage() {
       {/* Create Question Modal */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent
-          className="max-w-2xl max-h-[90vh] overflow-y-auto"
+          className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
         >

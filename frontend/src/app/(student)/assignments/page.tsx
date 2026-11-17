@@ -198,18 +198,18 @@ export default function StudentAssignmentsPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Các bài tập của tôi</h1>
-        <p className="text-xs text-slate-500 mt-1">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-neutral-50">Các bài tập của tôi</h1>
+        <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
           Xem danh sách bài tập được thầy cô giao theo từng lớp học, nộp bài trực tuyến, sửa bài khi đang chờ chấm và xem điểm số
         </p>
       </div>
 
       {/* Class Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-neutral-800 pb-3">
         <Button
           variant={selectedClassFilter === 'all' ? 'default' : 'outline'}
           size="sm"
-          className="text-xs h-8 rounded-xl font-medium"
+          className="text-xs h-8 rounded-xl font-medium dark:border-neutral-700"
           onClick={() => setSelectedClassFilter('all')}
         >
           <Layers className="h-3.5 w-3.5 mr-1" /> Tất cả ({assignments.length})
@@ -222,7 +222,7 @@ export default function StudentAssignmentsPage() {
               key={c.id}
               variant={selectedClassFilter === String(c.id) ? 'default' : 'outline'}
               size="sm"
-              className="text-xs h-8 rounded-xl font-medium"
+              className="text-xs h-8 rounded-xl font-medium dark:border-neutral-700"
               onClick={() => setSelectedClassFilter(String(c.id))}
             >
               <GraduationCap className="h-3.5 w-3.5 mr-1" /> {c.name} ({count})
@@ -233,7 +233,7 @@ export default function StudentAssignmentsPage() {
         <Button
           variant={selectedClassFilter === 'individual' ? 'default' : 'outline'}
           size="sm"
-          className="text-xs h-8 rounded-xl font-medium"
+          className="text-xs h-8 rounded-xl font-medium dark:border-neutral-700"
           onClick={() => setSelectedClassFilter('individual')}
         >
           <User className="h-3.5 w-3.5 mr-1" /> Giao riêng cho tôi ({assignments.filter((a) => !a.is_class).length})
@@ -243,17 +243,17 @@ export default function StudentAssignmentsPage() {
       {/* Assignment List */}
       {isLoading ? (
         <div className="py-20 text-center">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent mb-3" />
-          <p className="text-xs text-slate-500">Đang tải danh sách bài tập của bạn...</p>
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 dark:border-orange-500 border-t-transparent mb-3" />
+          <p className="text-xs text-slate-500 dark:text-neutral-400">Đang tải danh sách bài tập của bạn...</p>
         </div>
       ) : filteredAssignments.length === 0 ? (
-        <Card className="border-dashed border-2 border-slate-200 bg-white shadow-none rounded-2xl">
+        <Card className="border-dashed border-2 border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-none rounded-2xl">
           <CardContent className="p-12 text-center space-y-3">
-            <div className="h-14 w-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+            <div className="h-14 w-14 rounded-2xl bg-blue-50 dark:bg-orange-500/10 text-blue-600 dark:text-orange-500 flex items-center justify-center mx-auto">
               <CheckCircle2 className="h-7 w-7" />
             </div>
-            <h3 className="text-sm font-bold text-slate-800">Không có bài tập nào</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-neutral-100">Không có bài tập nào</h3>
+            <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-sm mx-auto">
               Tuyệt vời! Bạn đã hoàn thành hết các bài tập hoặc lớp này chưa có bài tập mới được giao.
             </p>
           </CardContent>
@@ -269,12 +269,12 @@ export default function StudentAssignmentsPage() {
             return (
               <Card
                 key={item.id}
-                className={`border shadow-sm rounded-2xl transition-all overflow-hidden bg-white ${
+                className={`border shadow-sm rounded-2xl transition-all overflow-hidden bg-white dark:bg-neutral-900 ${
                   isGraded
-                    ? 'border-emerald-200 hover:border-emerald-300'
+                    ? 'border-emerald-200 dark:border-emerald-500/40 hover:border-emerald-300'
                     : isSubmitted
-                    ? 'border-amber-200 hover:border-amber-300'
-                    : 'border-slate-200 hover:border-slate-300'
+                    ? 'border-amber-200 dark:border-amber-500/40 hover:border-amber-300'
+                    : 'border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
                 }`}
               >
                 <CardContent className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
@@ -685,12 +685,12 @@ export default function StudentAssignmentsPage() {
                           key={opt.id || opt.label}
                           className={`flex items-center gap-3 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                             isChosen
-                              ? 'bg-blue-50 border-blue-400 text-blue-900 shadow-xs'
-                              : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
+                              ? 'bg-blue-50 dark:bg-orange-500/15 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-300 shadow-xs'
+                              : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-600 text-slate-700 dark:text-neutral-200'
                           }`}
                         >
                           <RadioGroupItem value={opt.label} id={`opt-${qId}-${opt.label}`} />
-                          <span className="font-bold text-xs text-slate-600">{opt.label}.</span>
+                          <span className="font-bold text-xs text-slate-600 dark:text-neutral-400">{opt.label}.</span>
                           <span className="flex-1">
                             <KaTeXRenderer content={opt.content} />
                           </span>
@@ -779,35 +779,35 @@ export default function StudentAssignmentsPage() {
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs px-2 py-0.5 rounded-md bg-white border border-slate-200">
+                        <span className="font-bold text-xs px-2 py-0.5 rounded-md bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-800 dark:text-neutral-100">
                           Câu {q.order_index}
                         </span>
 
                         {isGraded ? (
                           isCorrect ? (
-                            <Badge className="bg-emerald-100 text-emerald-700 border-none text-[10px] gap-1">
+                            <Badge className="bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-none text-[10px] gap-1">
                               <CheckCircle2 className="h-3 w-3" /> Đúng (+{q.score}đ)
                             </Badge>
                           ) : (
-                            <Badge className="bg-rose-100 text-rose-700 border-none text-[10px] gap-1">
+                            <Badge className="bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400 border-none text-[10px] gap-1">
                               <XCircle className="h-3 w-3" /> Sai (0đ)
                             </Badge>
                           )
                         ) : (
-                          <Badge variant="outline" className="text-[10px] text-slate-600 bg-white">
-                            Đã chọn: <b className="ml-1 text-blue-700">{q.student_answer || 'Chưa chọn'}</b>
+                          <Badge variant="outline" className="text-[10px] text-slate-600 dark:text-neutral-400 bg-white dark:bg-neutral-800 dark:border-neutral-700">
+                            Đã chọn: <b className="ml-1 text-blue-700 dark:text-orange-400">{q.student_answer || 'Chưa chọn'}</b>
                           </Badge>
                         )}
                       </div>
 
                       {isGraded && (
-                        <span className="text-[11px] text-slate-500">
-                          Đáp án đúng: <b className="text-emerald-700">{q.correct_answer}</b>
+                        <span className="text-[11px] text-slate-500 dark:text-neutral-400">
+                          Đáp án đúng: <b className="text-emerald-700 dark:text-emerald-400">{q.correct_answer}</b>
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-800 font-medium">
+                    <div className="text-xs text-slate-800 dark:text-neutral-100 font-medium">
                       <KaTeXRenderer content={q.content} />
                     </div>
 
@@ -817,16 +817,16 @@ export default function StudentAssignmentsPage() {
                         const isStudent = q.student_answer === opt.label
                         const isTargetCorrect = opt.is_correct || q.correct_answer === opt.label
 
-                        let optClass = 'bg-white border-slate-200 text-slate-700'
+                        let optClass = 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-200'
                         if (isGraded) {
                           if (isTargetCorrect) {
-                            optClass = 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold'
+                            optClass = 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-500 text-emerald-900 dark:text-emerald-200 font-semibold'
                           } else if (isStudent && !isCorrect) {
-                            optClass = 'bg-rose-50 border-rose-400 text-rose-900 line-through'
+                            optClass = 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-500 text-rose-900 dark:text-rose-200 line-through'
                           }
                         } else {
                           if (isStudent) {
-                            optClass = 'bg-blue-50 border-blue-400 text-blue-900 font-bold'
+                            optClass = 'bg-blue-50 dark:bg-orange-500/15 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-300 font-bold'
                           }
                         }
 
@@ -848,21 +848,21 @@ export default function StudentAssignmentsPage() {
 
                     {/* Solution / Giải thích khi đã chấm */}
                     {isGraded && q.solution && (
-                      <div className="mt-3 p-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700">
-                        <span className="font-bold text-blue-700">Lời giải chi tiết: </span>
+                      <div className="mt-3 p-2.5 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-xl text-xs text-slate-700 dark:text-neutral-200">
+                        <span className="font-bold text-blue-700 dark:text-orange-400">Lời giải chi tiết: </span>
                         <KaTeXRenderer content={q.solution} />
                       </div>
                     )}
 
                     {/* Ảnh bài giải mẫu / Barem khi đã chấm */}
                     {isGraded && q.solution_image_url && (
-                      <div className="mt-2.5 p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl text-xs space-y-1.5">
-                        <span className="font-bold text-emerald-800">Ảnh bài giải mẫu / Barem đáp án:</span>
+                      <div className="mt-2.5 p-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-xl text-xs space-y-1.5">
+                        <span className="font-bold text-emerald-800 dark:text-emerald-300">Ảnh bài giải mẫu / Barem đáp án:</span>
                         <div>
                           <img
                             src={q.solution_image_url}
                             alt="Ảnh bài giải mẫu"
-                            className="max-h-56 rounded-lg border border-emerald-200 object-contain bg-white cursor-pointer"
+                            className="max-h-56 rounded-lg border border-emerald-200 dark:border-neutral-700 object-contain bg-white dark:bg-neutral-900 cursor-pointer"
                             onClick={() => window.open(q.solution_image_url, '_blank')}
                             title="Nhấn để xem kích thước đầy đủ"
                           />

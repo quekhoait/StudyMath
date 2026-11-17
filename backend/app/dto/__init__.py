@@ -1,5 +1,8 @@
 from app.dto.auth_dto import (
-    RegisterRequestDto, LoginRequestDto, GoogleAuthRequestDto, UpdateProfileRequestDto
+    RegisterRequestDto, LoginRequestDto, GoogleAuthRequestDto, UpdateProfileRequestDto,
+    SendOtpRequestDto, VerifyEmailRequestDto, ResendOTPRequestDto, UserResponseDto,
+    RegisterDto, LoginDto, GoogleAuthDto, UserProfileDto,
+    SendOtpDto, VerifyOtpDto, VerifyEmailDto, ResendOTPDto
 )
 from app.dto.exam_dto import CreateExamDto, SubmitExamDto
 from app.dto.question_dto import CreateQuestionDto, QuestionOptionDto
@@ -11,6 +14,18 @@ __all__ = [
     'LoginRequestDto',
     'GoogleAuthRequestDto',
     'UpdateProfileRequestDto',
+    'SendOtpRequestDto',
+    'VerifyEmailRequestDto',
+    'ResendOTPRequestDto',
+    'UserResponseDto',
+    'RegisterDto',
+    'LoginDto',
+    'GoogleAuthDto',
+    'UserProfileDto',
+    'SendOtpDto',
+    'VerifyOtpDto',
+    'VerifyEmailDto',
+    'ResendOTPDto',
     'CreateExamDto',
     'SubmitExamDto',
     'CreateQuestionDto',

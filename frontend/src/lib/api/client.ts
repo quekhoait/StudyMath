@@ -3,7 +3,7 @@ import type { ApiError } from "@/types"
 
 // Chuẩn hóa Base URL: tự động thêm /api nếu cấu hình biến môi trường chỉ có domain
 const getApiBaseUrl = () => {
-  const envUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
+  const envUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").trim()
   const cleanUrl = envUrl.replace(/\/+$/, "")
   return cleanUrl.endsWith("/api") ? cleanUrl : `${cleanUrl}/api`
 }
@@ -85,7 +85,10 @@ apiClient.interceptors.response.use(
         break
 
       default:
-        console.error(`Lỗi HTTP ${status}:`, data?.message)
+        console.error(
+          `Lỗi HTTP ${status} [${error.config?.method?.toUpperCase()} ${error.config?.baseURL}/${error.config?.url?.replace(/^\/+/, '')}]:`,
+          data?.message || data || error.message
+        )
     }
 
     return Promise.reject(error)

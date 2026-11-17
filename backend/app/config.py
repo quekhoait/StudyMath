@@ -55,3 +55,11 @@ class Config:
 
     # CORS Allowed Origins (ngăn cách bởi dấu phẩy nếu có nhiều domain)
     CORS_ORIGINS = os.getenv("CORS_ORIGINS", "")
+
+    # Cấu hình Email SMTP (Gmail)
+    MAIL_SERVER = os.getenv("MAIL_SERVER", "smtp.gmail.com")
+    MAIL_PORT = int(os.getenv("MAIL_PORT", 587))
+    MAIL_USE_TLS = os.getenv("MAIL_USE_TLS", "True").lower() in ["true", "1", "yes"]
+    MAIL_USERNAME = (os.getenv("EMAIL_HOST_USER") or os.getenv("MAIL_USERNAME", "")).strip()
+    MAIL_PASSWORD = (os.getenv("EMAIL_HOST_PASSWORD") or os.getenv("MAIL_PASSWORD", "")).strip()
+    MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", MAIL_USERNAME)

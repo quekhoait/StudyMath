@@ -8,6 +8,7 @@ from app.models.assignment_model import (
     Assignment, AssignmentTarget, Submission, SubmissionAnswer, Grade
 )
 from app.models.ai_model import AiImportJob, AiImportResult
+from app.models.otp_model import EmailOTP
 
 __all__ = [
     'db',
@@ -31,5 +32,6 @@ __all__ = [
     'Grade',
     'AiImportJob',
     'AiImportResult',
+    'EmailOTP',
 ]
 

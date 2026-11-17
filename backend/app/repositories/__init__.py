@@ -3,7 +3,8 @@ from app.repositories import (
     user_repo,
     question_repo,
     exam_repo,
-    assignment_repo
+    assignment_repo,
+    otp_repo
 )
 
 __all__ = [
@@ -11,6 +12,7 @@ __all__ = [
     'user_repo',
     'question_repo',
     'exam_repo',
-    'assignment_repo'
+    'assignment_repo',
+    'otp_repo'
 ]
 

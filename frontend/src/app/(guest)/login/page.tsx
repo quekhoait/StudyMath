@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Separator } from '@/components/ui/separator'
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton'
+import { RoleSelectionModal } from '@/components/auth/RoleSelectionModal'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
 import { GraduationCap, Loader2 } from 'lucide-react'
@@ -29,6 +30,15 @@ export default function LoginPage() {
   const { setUser, setToken } = useAuthStore()
   const [isLoading, setIsLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+
+  // State chọn vai trò khi Google Auth lần đầu
+  const [roleModalOpen, setRoleModalOpen] = useState(false)
+  const [pendingGoogleData, setPendingGoogleData] = useState<{
+    credential: string
+    name?: string
+    email?: string
+    avatar?: string
+  } | null>(null)
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -58,18 +68,33 @@ export default function LoginPage() {
     }
   }
 
-  const handleGoogleSuccess = async (credential: string) => {
+  const handleGoogleSuccess = async (credential: string, role?: string) => {
     try {
       setGoogleLoading(true)
-      const res = await authApi.loginWithGoogle(credential)
-      setToken(res.token)
-      setUser(res.user)
-      toast.success(`Đăng nhập Google thành công! Chào ${res.user.name}`)
+      const res = await authApi.loginWithGoogle(credential, role)
 
-      if (res.user.role === 'admin' || res.user.role === 'teacher') {
-        router.push('/admin/dashboard')
-      } else {
-        router.push('/dashboard')
+      // Nếu tài khoản chưa phân quyền (lần đầu đăng nhập)
+      if (res.requires_role) {
+        setPendingGoogleData({
+          credential,
+          name: res.name,
+          email: res.email,
+          avatar: res.avatar,
+        })
+        setRoleModalOpen(true)
+        return
+      }
+
+      if (res.token && res.user) {
+        setToken(res.token)
+        setUser(res.user)
+        toast.success(`Đăng nhập Google thành công! Chào ${res.user.name}`)
+
+        if (res.user.role === 'admin' || res.user.role === 'teacher') {
+          router.push('/admin/dashboard')
+        } else {
+          router.push('/dashboard')
+        }
       }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Đăng nhập Google thất bại.')
@@ -78,17 +103,40 @@ export default function LoginPage() {
     }
   }
 
+  const handleConfirmRole = async (selectedRole: 'student' | 'teacher') => {
+    if (!pendingGoogleData) return
+    try {
+      setGoogleLoading(true)
+      const res = await authApi.loginWithGoogle(pendingGoogleData.credential, selectedRole)
+      if (res.token && res.user) {
+        setRoleModalOpen(false)
+        setToken(res.token)
+        setUser(res.user)
+        toast.success(`Thiết lập tài khoản thành công! Chào mừng ${res.user.name}`)
+        if (res.user.role === 'admin' || res.user.role === 'teacher') {
+          router.push('/admin/dashboard')
+        } else {
+          router.push('/dashboard')
+        }
+      }
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Không thể thiết lập vai trò. Vui lòng thử lại.')
+    } finally {
+      setGoogleLoading(false)
+    }
+  }
+
   return (
     <div className="container mx-auto px-4 py-16 flex items-center justify-center">
-      <Card className="w-full max-w-md border-slate-200 shadow-xl rounded-2xl">
+      <Card className="w-full max-w-md bg-neutral-900 border-neutral-800 shadow-2xl rounded-2xl text-neutral-50">
         <CardHeader className="text-center space-y-2">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-500 text-neutral-50 shadow-md shadow-orange-500/20">
             <GraduationCap className="h-7 w-7" />
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
+          <CardTitle className="text-2xl font-bold tracking-tight text-neutral-50">
             Đăng nhập MathMaster
           </CardTitle>
-          <CardDescription className="text-xs text-slate-500">
+          <CardDescription className="text-xs text-neutral-400">
             Chào mừng bạn quay trở lại! Hãy đăng nhập để tiếp tục hành trình học Toán.
           </CardDescription>
         </CardHeader>
@@ -104,8 +152,8 @@ export default function LoginPage() {
           </div>
 
           <div className="relative flex items-center justify-center">
-            <Separator className="w-full" />
-            <span className="absolute bg-white px-2 text-[11px] text-slate-400 uppercase tracking-wider">
+            <Separator className="w-full bg-neutral-800" />
+            <span className="absolute bg-neutral-900 px-2 text-[11px] text-neutral-500 uppercase tracking-wider">
               Hoặc dùng email
             </span>
           </div>
@@ -118,11 +166,11 @@ export default function LoginPage() {
                 name="email"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-xs font-semibold text-slate-700">Email</FormLabel>
+                    <FormLabel className="text-xs font-semibold text-neutral-300">Email</FormLabel>
                     <FormControl>
-                      <Input placeholder="hocsinh@example.com" type="email" {...field} />
+                      <Input placeholder="hocsinh@example.com" type="email" className="bg-neutral-800 border-neutral-700 text-neutral-50 placeholder:text-neutral-500 focus:border-orange-500" {...field} />
                     </FormControl>
-                    <FormMessage className="text-xs" />
+                    <FormMessage className="text-xs text-rose-400" />
                   </FormItem>
                 )}
               />
@@ -133,22 +181,22 @@ export default function LoginPage() {
                 render={({ field }) => (
                   <FormItem>
                     <div className="flex items-center justify-between">
-                      <FormLabel className="text-xs font-semibold text-slate-700">Mật khẩu</FormLabel>
-                      <Link href="#" className="text-xs text-blue-600 hover:underline">
+                      <FormLabel className="text-xs font-semibold text-neutral-300">Mật khẩu</FormLabel>
+                      <Link href="#" className="text-xs text-orange-400 hover:underline">
                         Quên mật khẩu?
                       </Link>
                     </div>
                     <FormControl>
-                      <Input placeholder="••••••••" type="password" {...field} />
+                      <Input placeholder="••••••••" type="password" className="bg-neutral-800 border-neutral-700 text-neutral-50 placeholder:text-neutral-500 focus:border-orange-500" {...field} />
                     </FormControl>
-                    <FormMessage className="text-xs" />
+                    <FormMessage className="text-xs text-rose-400" />
                   </FormItem>
                 )}
               />
 
               <Button
                 type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                className="w-full bg-orange-500 hover:bg-orange-400 text-neutral-50 font-semibold shadow-md shadow-orange-500/20 transition-all"
                 disabled={isLoading || googleLoading}
               >
                 {isLoading ? (
@@ -163,15 +211,26 @@ export default function LoginPage() {
           </Form>
         </CardContent>
 
-        <CardFooter className="flex flex-col space-y-2 border-t pt-4 text-center">
-          <p className="text-xs text-slate-500">
+        <CardFooter className="flex flex-col space-y-2 border-t border-neutral-800 pt-4 text-center">
+          <p className="text-xs text-neutral-400">
             Chưa có tài khoản?{' '}
-            <Link href="/register" className="font-semibold text-blue-600 hover:underline">
+            <Link href="/register" className="font-semibold text-orange-400 hover:underline">
               Đăng ký ngay
             </Link>
           </p>
         </CardFooter>
       </Card>
+
+      {/* Modal chọn vai trò nếu lần đầu đăng nhập Google */}
+      <RoleSelectionModal
+        open={roleModalOpen}
+        onOpenChange={setRoleModalOpen}
+        userName={pendingGoogleData?.name}
+        userEmail={pendingGoogleData?.email}
+        userAvatar={pendingGoogleData?.avatar}
+        onConfirmRole={handleConfirmRole}
+        isLoading={googleLoading}
+      />
     </div>
   )
 }

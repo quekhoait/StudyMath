@@ -101,6 +101,15 @@ Yêu cầu thực hiện:
             raise Exception(f"Không thể chuẩn hóa công thức: {str(e)}")
 
     def tutor_math(self, question: str, mode: str = "guide", history: list = None) -> str:
+        # Xử lý nhanh các câu chào hỏi/kiểm tra phổ biến
+        clean_q = re.sub(r'[^\w\s]', '', question.strip().lower())
+        greetings = {'help', 'hellp', 'chao', 'chao ban', 'xin chao', 'hi', 'hello', 'alo', 'oi'}
+        if clean_q in greetings:
+            return (
+                "Chào bạn! 👋 Mình là **MathBot** – gia sư AI chuyên hỗ trợ môn Toán cấp THCS (Lớp 6 đến Lớp 9).\n\n"
+                "Bạn đang gặp khó khăn ở bài toán nào? Hãy nhập đề bài (ví dụ: giải phương trình $x^2 - 5x + 6 = 0$, định lý Pythagore, rút gọn biểu thức phân số...) vào đây, mình sẽ hướng dẫn bạn phương pháp giải chi tiết từng bước nhé!"
+            )
+
         mode_instructions = {
             "guide": "Hướng dẫn học sinh từng bước để tự suy luận và tự giải, KHÔNG đưa ra đáp án số cuối cùng ngay lập tức.",
             "hint": "Đưa ra 1-2 gợi ý cốt lõi, công thức liên quan để học sinh tự làm tiếp.",
