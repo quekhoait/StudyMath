@@ -138,7 +138,8 @@ def create_exam(data: dict, user_id: int) -> dict:
         created_by=user_id,
         is_public=is_public,
         status=status,
-        pdf_url=data.get('pdf_url')
+        pdf_url=data.get('pdf_url'),
+        show_solution_mode=data.get('show_solution_mode', 'after_submit')
     )
     exam = exam_repo.save(exam)
 
@@ -309,7 +310,8 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
         created_by=user_id,
         is_public=is_public,
         status=status,
-        pdf_url=data.get('pdf_url')
+        pdf_url=data.get('pdf_url'),
+        show_solution_mode=data.get('show_solution_mode', 'after_submit')
     )
     db.session.add(exam)
     db.session.flush()
@@ -408,6 +410,134 @@ def change_exam_visibility(exam_id: int, visibility: str, current_user: User) ->
     return exam.to_dict(include_questions=True, include_correct=True)
 
 
+def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
+    """
+    Chỉnh sửa đề thi.
+    ĐIỀU KIỆN: Chỉ được phép chỉnh sửa đề khi còn ở chế độ riêng tư (private) và chưa gửi cho email nào.
+    """
+    exam = exam_repo.get_by_id(exam_id)
+    if not exam:
+        raise AppException(ErrorCode.EXAM_NOT_FOUND)
+
+    if current_user.role != 'admin' and exam.created_by != current_user.id:
+        raise AppException("Bạn không có quyền chỉnh sửa đề thi này.", status_code=403)
+
+    # Kiểm tra điều kiện: chế độ riêng tư và chưa gửi cho email nào
+    is_private = (exam.status == 'private') or (not exam.is_public)
+    has_shared_emails = len(exam.shares) > 0
+
+    if not is_private or has_shared_emails:
+        raise AppException(
+            "Chỉ được phép chỉnh sửa đề thi khi đề đang ở chế độ Riêng tư (Private) và chưa chia sẻ tới bất kỳ email học sinh nào.",
+            status_code=400
+        )
+
+    title = data.get('title', '').strip()
+    if title:
+        exam.title = title
+
+    if 'description' in data:
+        exam.description = data.get('description', '')
+    if 'grade' in data:
+        exam.grade = int(data.get('grade', exam.grade))
+    if 'duration_minutes' in data:
+        exam.duration_minutes = int(data.get('duration_minutes', exam.duration_minutes))
+    if 'total_score' in data:
+        exam.total_score = float(data.get('total_score', exam.total_score))
+    if 'difficulty' in data:
+        exam.difficulty = data.get('difficulty', exam.difficulty)
+    if 'show_solution_mode' in data:
+        exam.show_solution_mode = data.get('show_solution_mode', exam.show_solution_mode)
+    if 'type' in data:
+        exam.type = data.get('type', exam.type)
+
+    # Cập nhật PDF URL
+    if data.get('type') == 'pdf' or exam.type == 'pdf':
+        exam.pdf_url = data.get('pdf_url', exam.pdf_url)
+    elif 'pdf_url' in data and not data.get('pdf_url'):
+        exam.pdf_url = None
+
+    # Cập nhật danh sách câu hỏi nếu được cung cấp
+    if 'questions' in data or 'essay_questions' in data or 'mcq_questions' in data:
+        # Xóa các liên kết ExamQuestion hiện tại
+        ExamQuestion.query.filter_by(exam_id=exam.id).delete()
+
+        mcq_list = data.get('mcq_questions') or data.get('questions') or []
+        essay_list = data.get('essay_questions') or []
+
+        if mcq_list and essay_list and mcq_list != essay_list:
+            raw_questions = list(mcq_list) + list(essay_list)
+        else:
+            raw_questions = mcq_list or essay_list
+
+        for idx, q_data in enumerate(raw_questions, start=1):
+            q_id = q_data.get('id') or q_data.get('question_id')
+            if q_id:
+                # Nếu câu hỏi đã có ID
+                existing_q = Question.query.get(int(q_id))
+                if existing_q:
+                    if q_data.get('content'):
+                        existing_q.content = q_data['content'].strip()
+                    if 'solution' in q_data:
+                        existing_q.solution = q_data.get('solution', '').strip()
+                    if 'solution_image_url' in q_data:
+                        existing_q.solution_image_url = q_data.get('solution_image_url')
+                    if q_data.get('options'):
+                        QuestionOption.query.filter_by(question_id=existing_q.id).delete()
+                        for opt in q_data['options']:
+                            new_opt = QuestionOption(
+                                question_id=existing_q.id,
+                                label=opt.get('label', 'A'),
+                                content=opt.get('content', '').strip(),
+                                is_correct=bool(opt.get('is_correct', False))
+                            )
+                            db.session.add(new_opt)
+
+                eq = ExamQuestion(
+                    exam_id=exam.id,
+                    question_id=int(q_id),
+                    order_index=idx,
+                    score=float(q_data.get('score', 1.0))
+                )
+                db.session.add(eq)
+            elif q_data.get('content'):
+                # Tạo câu hỏi mới
+                q_options = q_data.get('options', [])
+                q_type = q_data.get('type') or ('single' if q_options else 'essay')
+
+                new_q = Question(
+                    content=q_data.get('content').strip(),
+                    solution=q_data.get('solution', '').strip(),
+                    solution_image_url=q_data.get('solution_image_url'),
+                    type=q_type,
+                    difficulty=q_data.get('difficulty', exam.difficulty or 'medium'),
+                    status='published',
+                    created_by=current_user.id
+                )
+                db.session.add(new_q)
+                db.session.flush()
+
+                for opt in q_options:
+                    new_opt = QuestionOption(
+                        question_id=new_q.id,
+                        label=opt.get('label', 'A'),
+                        content=opt.get('content', '').strip(),
+                        is_correct=bool(opt.get('is_correct', False))
+                    )
+                    db.session.add(new_opt)
+
+                eq = ExamQuestion(
+                    exam_id=exam.id,
+                    question_id=new_q.id,
+                    order_index=idx,
+                    score=float(q_data.get('score', 1.0))
+                )
+                db.session.add(eq)
+
+    db.session.commit()
+    return exam.to_dict(include_questions=True, include_correct=True)
+
+
 def delete_exam(exam_id: int) -> bool:
     success = exam_repo.delete_by_id(exam_id)
     if not success:
@@ -448,7 +578,8 @@ def start_exam(exam_id: int, user_id: int) -> dict:
     }
 
 
-def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
+def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: Optional[str] = None) -> dict:
+    answers_map = answers_map or {}
     exam = exam_repo.get_by_id(exam_id)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
@@ -464,19 +595,45 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
         db.session.add(sub)
         db.session.flush()
 
+    if file_url:
+        sub.file_url = file_url
+
     total_questions = len(exam.questions)
     correct_count = 0
+    has_essay = False
+
+    # Xử lý đề thi chỉ PDF (không có câu hỏi con trên hệ thống)
+    if total_questions == 0:
+        sub.score = None
+        sub.status = 'submitted'
+        sub.submitted_at = datetime.utcnow()
+        db.session.commit()
+        return {
+            'submission': sub.to_dict(),
+            'submission_id': sub.id,
+            'score': None,
+            'correct_count': 0,
+            'total_questions': 0,
+            'message': 'Đã nộp bài giải PDF thành công!'
+        }
 
     for eq in exam.questions:
         q = eq.question
         user_ans = str(answers_map.get(str(q.id)) or answers_map.get(q.id) or '').strip()
 
-        is_correct = False
-        correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
-
-        if correct_opt and user_ans.upper() == correct_opt.upper():
-            is_correct = True
-            correct_count += 1
+        # Kiểm tra nếu là câu hỏi tự luận
+        is_essay = (q.type == 'essay') or (not q.options)
+        if is_essay:
+            has_essay = True
+            is_correct = None
+            q_score = None
+        else:
+            is_correct = False
+            correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
+            if correct_opt and user_ans.upper() == correct_opt.upper():
+                is_correct = True
+                correct_count += 1
+            q_score = eq.score if is_correct else 0.0
 
         ans_record = SubmissionAnswer.query.filter_by(submission_id=sub.id, question_id=q.id).first()
         if not ans_record:
@@ -485,18 +642,19 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
                 question_id=q.id,
                 answer=user_ans,
                 is_correct=is_correct,
-                score=eq.score if is_correct else 0.0
+                score=q_score
             )
             db.session.add(ans_record)
         else:
             ans_record.answer = user_ans
             ans_record.is_correct = is_correct
-            ans_record.score = eq.score if is_correct else 0.0
+            ans_record.score = q_score
 
-    score = round((correct_count / total_questions) * exam.total_score, 2) if total_questions > 0 else 0.0
+    # Tính điểm trắc nghiệm
+    score = round((correct_count / total_questions) * exam.total_score, 2) if total_questions > 0 and not has_essay else None
     sub.score = score
     sub.submitted_at = datetime.utcnow()
-    sub.status = 'graded'
+    sub.status = 'graded' if not has_essay else 'submitted'
 
     db.session.commit()
 
@@ -505,6 +663,11 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
     try:
         from app.services import assignment_service
         review_data = assignment_service.get_submission_detail(sub.id, user)
+        # Nếu giáo viên cài đặt "never" (Không hiển thị đáp án), ẩn đáp án đúng và lời giải
+        if exam.show_solution_mode == 'never' and review_data and 'questions' in review_data:
+            for q_rev in review_data['questions']:
+                q_rev['correct_answer'] = None
+                q_rev['solution'] = None
     except Exception:
         pass
 
@@ -514,5 +677,6 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict) -> dict:
         'score': score,
         'correct_count': correct_count,
         'total_questions': total_questions,
-        'review': review_data
+        'review': review_data,
+        'show_solution_mode': exam.show_solution_mode or 'after_submit'
     }

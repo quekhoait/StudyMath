@@ -4,18 +4,23 @@ import time
 import requests
 from flask import current_app
 
+try:
+    import json_repair
+except ImportError:
+    json_repair = None
+
 class GeminiService:
     def __init__(self, api_key=None):
         self.api_key = api_key or current_app.config.get('GEMINI_API_KEY')
-        self.model = "gemini-1.5-flash"
+        # Model chính thức hỗ trợ multimodal & generateContent trên v1beta
+        self.model = "gemini-2.5-flash"
+        self.models_to_try = ["gemini-2.5-flash", "gemini-3.5-flash"]
         self.base_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
 
     def generate_text(self, prompt: str) -> str:
         if not self.api_key:
             return "Chưa cấu hình GEMINI_API_KEY."
 
-        # Thử gọi với gemini-1.5-flash trước, nếu lỗi thì thử gemini-2.0-flash
-        models_to_try = [self.model, "gemini-2.0-flash", "gemini-1.5-pro"]
         headers = {"Content-Type": "application/json"}
         payload = {
             "contents": [
@@ -31,7 +36,7 @@ class GeminiService:
         }
 
         last_error = ""
-        for m in models_to_try:
+        for m in self.models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
             try:
                 res = requests.post(url, headers=headers, json=payload, timeout=40)
@@ -74,7 +79,6 @@ Yêu cầu thực hiện:
 4. Nếu có các phương án lựa chọn A, B, C, D thì giữ nguyên từng phương án và bọc công thức trong từng phương án bằng $...$.
 5. Chỉ trả về DUY NHẤT nội dung văn bản đã được khôi phục và chuẩn hóa hoàn chỉnh, tuyệt đối KHÔNG kèm giải thích thêm, KHÔNG bọc toàn bộ bằng markdown code block ```text hoặc ```latex."""
 
-        url = f"{self.base_url}?key={self.api_key}"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -84,21 +88,26 @@ Yêu cầu thực hiện:
             }
         }
 
-        try:
-            res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=35)
-            if res.status_code == 200:
-                data = res.json()
-                candidates = data.get('candidates', [])
-                if candidates:
-                    formatted = candidates[0].get('content', {}).get('parts', [])[0].get('text', '').strip()
-                    # Loại bỏ code block thừa nếu có
-                    if formatted.startswith("```"):
-                        formatted = re.sub(r"^```(?:latex|markdown|text)?\n?", "", formatted)
-                        formatted = re.sub(r"\n?```$", "", formatted)
-                    return formatted
-            raise Exception(f"Gemini API lỗi ({res.status_code}): {res.text}")
-        except Exception as e:
-            raise Exception(f"Không thể chuẩn hóa công thức: {str(e)}")
+        last_err = ""
+        for m in self.models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
+            try:
+                res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=35)
+                if res.status_code == 200:
+                    data = res.json()
+                    candidates = data.get('candidates', [])
+                    if candidates:
+                        formatted = candidates[0].get('content', {}).get('parts', [])[0].get('text', '').strip()
+                        if formatted.startswith("```"):
+                            formatted = re.sub(r"^```(?:latex|markdown|text)?\n?", "", formatted)
+                            formatted = re.sub(r"\n?```$", "", formatted)
+                        return formatted
+                else:
+                    last_err = f"Gemini {m} lỗi ({res.status_code}): {res.text}"
+            except Exception as e:
+                last_err = str(e)
+
+        raise Exception(f"Không thể chuẩn hóa công thức: {last_err}")
 
     def tutor_math(self, question: str, mode: str = "guide", history: list = None) -> str:
         # Xử lý nhanh các câu chào hỏi/kiểm tra phổ biến
@@ -169,14 +178,20 @@ Yêu cầu trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo
             json_str = re.sub(r"\n?```$", "", json_str)
 
         try:
-            parsed = json.loads(json_str)
-            return parsed.get("questions", [])
+            if json_repair:
+                parsed = json_repair.loads(json_str)
+            else:
+                parsed = json.loads(json_str, strict=False)
+            if isinstance(parsed, dict):
+                return parsed.get("questions", [])
+            return []
         except Exception:
             return []
 
-    def scan_pdf_exam(self, pdf_base64: str) -> dict:
+    def scan_pdf_exam(self, pdf_base64: str, mode: str = 'all') -> dict:
         """
-        Quét file PDF đề thi bằng Gemini 2.5 Flash để trích xuất cả Trắc nghiệm và Tự luận.
+        Quét file PDF đề thi bằng Gemini 2.5 Flash / 3.5 Flash để trích xuất cả Trắc nghiệm và Tự luận.
+        mode: 'all' | 'mcq' | 'essay' | 'hybrid'
         """
         if not self.api_key:
             raise Exception("Chưa cấu hình GEMINI_API_KEY trong hệ thống.")
@@ -187,10 +202,27 @@ Yêu cầu trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo
             raw_b64 = pdf_base64.split(',', 1)[1]
         raw_b64 = re.sub(r'\s+', '', raw_b64)
 
-        prompt = """Bạn là chuyên gia sư phạm và khảo thí Toán học cấp THCS tại Việt Nam.
-Hãy phân tích tài liệu đề thi đính kèm trong file PDF, đọc kỹ toàn bộ nội dung và phân loại chính xác thành hai phần: TRẮC NGHIỆM (Multiple Choice) và TỰ LUẬN (Essay).
+        mode_instructions = ""
+        if mode == 'mcq':
+            mode_instructions = """
+CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
+- Người dùng chỉ yêu cầu trích xuất câu hỏi TRẮC NGHIỆM (Multiple Choice).
+- Hãy CHỈ trích xuất các câu trắc nghiệm có phương án lựa chọn (A, B, C, D). Bỏ qua hoàn toàn mọi câu hỏi tự luận.
+- Trường "essay_questions" BẮT BUỘC trả về danh sách rỗng: []
+"""
+        elif mode == 'essay':
+            mode_instructions = """
+CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
+- Người dùng chỉ yêu cầu trích xuất câu hỏi TỰ LUẬN (Essay).
+- Hãy CHỈ trích xuất các câu hỏi/bài toán tự luận. Bỏ qua hoàn toàn mọi câu trắc nghiệm A, B, C, D.
+- Trường "mcq_questions" BẮT BUỘC trả về danh sách rỗng: []
+"""
 
-Yêu cầu cụ thể:
+        prompt = (
+            "Bạn là chuyên gia sư phạm và khảo thí Toán học cấp THCS tại Việt Nam.\n"
+            "Hãy phân tích tài liệu đề thi đính kèm trong file PDF, đọc kỹ toàn bộ nội dung và phân loại chính xác thành hai phần: TRẮC NGHIỆM (Multiple Choice) và TỰ LUẬN (Essay).\n"
+            + mode_instructions + "\n"
+            + """Yêu cầu cụ thể:
 1. Trích xuất thông tin chung của đề thi:
    - title: Tiêu đề đề thi (ví dụ: 'Đề kiểm tra giữa kì 1 Toán 9', trích từ tiêu đề đề thi hoặc đặt tiêu đề súc tích).
    - grade: Số nguyên khối lớp (6, 7, 8 hoặc 9). Nếu không rõ, hãy dựa vào nội dung kiến thức để suy luận.
@@ -247,8 +279,7 @@ Yêu cầu cụ thể:
     }
   ]
 }"""
-
-        url = f"{self.base_url}?key={self.api_key}"
+        )
         payload = {
             "contents": [
                 {
@@ -266,32 +297,37 @@ Yêu cầu cụ thể:
             "generationConfig": {
                 "temperature": 0.2,
                 "topP": 0.95,
-                "maxOutputTokens": 8192,
+                "maxOutputTokens": 32768,
                 "response_mime_type": "application/json"
             }
         }
 
         res = None
         last_error = None
-        for attempt in range(1, 4):
-            try:
-                res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=70)
-                if res.status_code == 200:
-                    break
-                elif res.status_code in [503, 429]:
+
+        # Thử lần lượt các model được hỗ trợ tốt nhất trên Gemini v1beta
+        for m in self.models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
+            for attempt in range(1, 3):
+                try:
+                    res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=75)
+                    if res.status_code == 200:
+                        break
+                    elif res.status_code in [503, 429]:
+                        time.sleep(attempt * 2)
+                        last_error = f"Lỗi từ Gemini {m} ({res.status_code}): {res.text}"
+                    else:
+                        last_error = f"Lỗi từ Gemini {m} ({res.status_code}): {res.text}"
+                        break
+                except Exception as e:
+                    last_error = str(e)
                     time.sleep(attempt * 2)
-                    last_error = f"Lỗi từ Gemini API ({res.status_code}): {res.text}"
-                else:
-                    raise Exception(f"Lỗi từ Gemini API ({res.status_code}): {res.text}")
-            except Exception as e:
-                last_error = str(e)
-                if attempt < 3:
-                    time.sleep(attempt * 2)
-                else:
-                    raise Exception(f"Không thể kết nối đến Gemini sau 3 lần thử: {last_error}")
+
+            if res and res.status_code == 200:
+                break
 
         if not res or res.status_code != 200:
-            raise Exception(f"Lỗi từ Gemini API: {last_error}")
+            raise Exception(f"Không thể phân tích file PDF qua Gemini: {last_error}")
 
         res_data = res.json()
         candidates = res_data.get('candidates', [])
@@ -314,15 +350,50 @@ Yêu cầu cụ thể:
             if match:
                 clean_text = match.group(1).strip()
 
-        try:
-            data = json.loads(clean_text)
-        except Exception:
-            start_idx = clean_text.find('{')
-            end_idx = clean_text.rfind('}')
-            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
-                data = json.loads(clean_text[start_idx:end_idx + 1])
-            else:
-                raise Exception(f"Không thể phân tích cấu trúc dữ liệu JSON từ AI: {raw_text[:200]}")
+        # Giải mã JSON an toàn: kết hợp json_repair và json.loads (strict=False)
+        data = None
+        if json_repair:
+            try:
+                decoded = json_repair.loads(clean_text)
+                if isinstance(decoded, dict):
+                    data = decoded
+            except Exception:
+                pass
+
+        if not data:
+            try:
+                data = json.loads(clean_text, strict=False)
+            except Exception:
+                start_idx = clean_text.find('{')
+                end_idx = clean_text.rfind('}')
+                if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+                    sub = clean_text[start_idx:end_idx + 1]
+                    if json_repair:
+                        try:
+                            data = json_repair.loads(sub)
+                        except Exception:
+                            pass
+                    if not data:
+                        try:
+                            data = json.loads(sub, strict=False)
+                        except Exception:
+                            pass
+                elif json_repair:
+                    try:
+                        data = json_repair.loads(clean_text)
+                    except Exception:
+                        pass
+
+        if not isinstance(data, dict):
+            raise Exception(f"Không thể phân tích cấu trúc dữ liệu JSON từ AI: {raw_text[:200]}")
+
+        mcq_questions = data.get("mcq_questions") or []
+        essay_questions = data.get("essay_questions") or []
+
+        if mode == 'mcq':
+            essay_questions = []
+        elif mode == 'essay':
+            mcq_questions = []
 
         # Chuẩn hóa dữ liệu trả về
         return {
@@ -331,6 +402,6 @@ Yêu cầu cụ thể:
             "duration_minutes": int(data.get("duration_minutes") or 45),
             "total_score": float(data.get("total_score") or 10.0),
             "difficulty": data.get("difficulty") or "medium",
-            "mcq_questions": data.get("mcq_questions") or [],
-            "essay_questions": data.get("essay_questions") or []
+            "mcq_questions": mcq_questions,
+            "essay_questions": essay_questions
         }

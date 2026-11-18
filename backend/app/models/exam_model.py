@@ -20,6 +20,7 @@ class Exam(SoftDeleteModel):
     is_public = db.Column(db.Boolean, default=True)
     status = db.Column(db.String(50), default='published')  # 'published', 'pending_review', 'private', 'draft', 'rejected'
     pdf_url = db.Column(db.Text, nullable=True)
+    show_solution_mode = db.Column(db.String(50), default='after_submit')  # 'during', 'after_submit', 'never'
 
     # Relationships
     questions = db.relationship('ExamQuestion', backref='exam', lazy=True, cascade='all, delete-orphan')
@@ -40,6 +41,7 @@ class Exam(SoftDeleteModel):
             'is_public': self.is_public,
             'status': self.status,
             'pdf_url': self.pdf_url,
+            'show_solution_mode': self.show_solution_mode or 'after_submit',
             'created_by': self.created_by,
             'author_name': self.author.name if self.author else None,
             'questions_count': len(self.questions),
@@ -47,9 +49,10 @@ class Exam(SoftDeleteModel):
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
         if include_questions:
+            can_see_correct = include_correct or (self.show_solution_mode == 'during')
             data['questions'] = [
                 {
-                    **eq.question.to_dict(include_correct=include_correct),
+                    **eq.question.to_dict(include_correct=can_see_correct),
                     'order_index': eq.order_index,
                     'score': eq.score
                 }

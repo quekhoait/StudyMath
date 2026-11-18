@@ -1,14 +1,12 @@
 import { api } from "./client"
-import type { ApiResponse, User } from "@/types"
+import type { User } from "@/types"
 
-// Interface cho request đăng nhập
-interface LoginRequest {
+export interface LoginRequest {
   email: string
   password: string
 }
 
-// Interface cho request đăng ký
-interface RegisterRequest {
+export interface RegisterRequest {
   name: string
   email: string
   password: string
@@ -17,8 +15,7 @@ interface RegisterRequest {
   role?: string
 }
 
-// Interface cho response auth
-interface AuthResponse {
+export interface AuthResponse {
   token?: string
   user?: User
   message?: string
@@ -29,14 +26,12 @@ interface AuthResponse {
   credential?: string
 }
 
-// Interface cho cập nhật profile
-interface UpdateProfileRequest {
+export interface UpdateProfileRequest {
   name?: string
-  email?: string
   avatar?: string
   current_password?: string
-  password?: string
-  password_confirmation?: string
+  new_password?: string
+  gemini_api_key?: string
 }
 
 /**
@@ -45,11 +40,10 @@ interface UpdateProfileRequest {
 export async function login(email: string, password: string): Promise<AuthResponse> {
   const data: LoginRequest = { email, password }
   const res = await api.post<any>("/auth/login", data)
-  // Support both { token, user } and { data: { token, user } }
   return {
     token: res.token || res.data?.token,
     user: res.user || res.data?.user,
-    message: res.message
+    message: res.message,
   }
 }
 
@@ -83,13 +77,13 @@ export async function register(
   return {
     token: res.token || res.data?.token,
     user: res.user || res.data?.user,
-    message: res.message
+    message: res.message,
   }
 }
 
 /**
- * Đăng nhập bằng Google OAuth
- * @param credential - ID token từ Google Identity Services
+ * Đăng nhập bằng Google (gửi Google credential/token lên backend xác thực)
+ * @param credential - Token nhận được từ Google Sign-In Popup
  * @param role - Vai trò tùy chọn ('student' | 'teacher') nếu tạo tài khoản mới
  */
 export async function loginWithGoogle(credential: string, role?: string): Promise<AuthResponse> {
@@ -138,23 +132,6 @@ export async function updateProfile(data: UpdateProfileRequest): Promise<User> {
   return response.user || response.data?.user || response.data
 }
 
-/**
- * Làm mới access token
- */
-export async function refreshToken(): Promise<{ token: string }> {
-  return api.post<{ token: string }>("/auth/refresh")
-}
-
-/**
- * Kiểm tra email đã tồn tại chưa
- */
-export async function checkEmail(email: string): Promise<{ exists: boolean }> {
-  return api.post<{ exists: boolean }>("/auth/check-email", { email })
-}
-
-/**
- * Export object authApi tương thích với toàn bộ các trang frontend
- */
 export const authApi = {
   login,
   register,
@@ -164,8 +141,6 @@ export const authApi = {
   logout,
   getMe,
   updateProfile,
-  refreshToken,
-  checkEmail,
 }
 
 export default authApi

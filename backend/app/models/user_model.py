@@ -24,6 +24,7 @@ class User(BaseModel):
     provider = db.Column(db.String(50), default='local')  # 'local', 'google'
     is_active = db.Column(db.Boolean, default=True)
     email_verified = db.Column(db.Boolean, default=False)
+    gemini_api_key = db.Column(db.String(255), nullable=True)
 
     # Relationships
     classes = db.relationship('SchoolClass', secondary=class_students, backref=db.backref('students', lazy='dynamic'))
@@ -49,6 +50,8 @@ class User(BaseModel):
             'google_id': self.google_id,
             'is_active': self.is_active,
             'email_verified': self.email_verified,
+            'gemini_api_key': self.gemini_api_key,
+            'has_gemini_api_key': bool(self.gemini_api_key and self.gemini_api_key.strip()),
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if hasattr(self, 'updated_at') and self.updated_at else None
         }

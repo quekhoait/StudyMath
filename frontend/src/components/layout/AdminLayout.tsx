@@ -17,6 +17,7 @@ import {
   Bell,
   Menu,
   X,
+  UserCog,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -46,6 +47,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { label: 'Ngân hàng Câu hỏi', href: '/admin/questions', icon: BookOpen },
     { label: 'Quản lý Đề thi', href: '/admin/exams', icon: FileCheck },
     { label: 'AI Thu thập & Duyệt đề', href: '/admin/ai-import', icon: Bot, badge: 'AI' },
+    { label: 'Hồ sơ & API Key', href: '/admin/profile', icon: UserCog },
   ]
 
   const teacherNav: NavItem[] = [
@@ -53,6 +55,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { label: 'Lớp học & Học sinh', href: '/admin/classes', icon: School },
     { label: 'Quản lý Đề thi', href: '/admin/exams', icon: FileCheck },
     { label: 'Chấm bài & Nhận xét', href: '/admin/assignments', icon: CheckSquare },
+    { label: 'Hồ sơ & API Key', href: '/admin/profile', icon: UserCog },
   ]
 
   const currentNav = isTeacher ? teacherNav : adminNav
@@ -116,23 +119,27 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
 
         {/* User Card */}
         <div className="p-4 border-t border-neutral-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Avatar className="h-9 w-9 border border-neutral-700">
+          <Link
+            href="/admin/profile"
+            className="flex items-center gap-3 hover:opacity-80 transition-opacity min-w-0"
+            title="Đến trang Hồ sơ & API Key"
+          >
+            <Avatar className="h-9 w-9 border border-neutral-700 shrink-0">
               <AvatarImage src={user?.avatar || undefined} />
               <AvatarFallback className="bg-orange-500 text-white font-bold text-xs">
                 {user?.name?.charAt(0)?.toUpperCase() || 'U'}
               </AvatarFallback>
             </Avatar>
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <p className="text-xs font-semibold text-neutral-100 truncate max-w-[120px]">{user?.name || 'Người dùng'}</p>
               <p className="text-[10px] text-neutral-400 capitalize">{user?.role || 'Guest'}</p>
             </div>
-          </div>
+          </Link>
           <Button
             variant="ghost"
             size="icon"
             onClick={handleLogout}
-            className="text-neutral-400 hover:text-orange-500 hover:bg-neutral-800 h-8 w-8 rounded-lg"
+            className="text-neutral-400 hover:text-orange-500 hover:bg-neutral-800 h-8 w-8 rounded-lg shrink-0"
             title="Đăng xuất"
           >
             <LogOut className="h-4 w-4" />
@@ -167,7 +174,11 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-white dark:ring-neutral-900" />
             </Button>
             <div className="h-4 w-px bg-neutral-200 dark:bg-neutral-800" />
-            <div className="flex items-center gap-2">
+            <Link
+              href="/admin/profile"
+              className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+              title="Đến trang Hồ sơ & API Key"
+            >
               <Avatar className="h-8 w-8 border border-neutral-200 dark:border-neutral-700">
                 <AvatarImage src={user?.avatar || undefined} />
                 <AvatarFallback className="bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-xs">
@@ -177,7 +188,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 hidden md:block">
                 {user?.name || 'Tài khoản'}
               </span>
-            </div>
+            </Link>
           </div>
         </header>
 

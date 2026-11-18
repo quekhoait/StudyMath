@@ -9,6 +9,8 @@ export interface User {
   is_active: boolean
   email_verified_at: string | null
   created_at: string
+  gemini_api_key?: string | null
+  has_gemini_api_key?: boolean
 }
 
 export interface SchoolClass {

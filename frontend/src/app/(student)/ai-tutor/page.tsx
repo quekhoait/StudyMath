@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -8,8 +10,9 @@ import { MathTextarea } from '@/components/math/MathTextarea'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
-import { BrainCircuit, Send, Sparkles, User, RefreshCw, Lightbulb, BookOpen } from 'lucide-react'
+import { BrainCircuit, Send, Sparkles, User, RefreshCw, Lightbulb, BookOpen, Key } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
+import { useAuthStore } from '@/stores/authStore'
 import { toast } from 'sonner'
 
 interface Message {
@@ -18,6 +21,10 @@ interface Message {
 }
 
 export default function AiTutorPage() {
+  const router = useRouter()
+  const { user } = useAuthStore()
+  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
+
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -40,6 +47,16 @@ export default function AiTutorPage() {
   const handleSend = async () => {
     if (!input.trim() || isLoading) return
 
+    if (!hasApiKey) {
+      toast.error('Bạn cần cấu hình Gemini API Key trong trang Hồ sơ cá nhân trước khi sử dụng MathBot AI!', {
+        action: {
+          label: 'Đến Hồ sơ',
+          onClick: () => router.push('/profile'),
+        },
+      })
+      return
+    }
+
     const userMsg = input.trim()
     setInput('')
     setMessages((prev) => [...prev, { role: 'user', content: userMsg }])
@@ -60,12 +77,21 @@ export default function AiTutorPage() {
       }
     } catch (err: any) {
       const serverMsg = err.response?.data?.message || err.message
-      toast.error(serverMsg || 'Không thể kết nối đến gia sư AI. Vui lòng thử lại.')
+      if (err.response?.data?.data?.requires_api_key || serverMsg?.includes('Gemini API Key')) {
+        toast.error('Vui lòng cấu hình Gemini API Key để tiếp tục!', {
+          action: {
+            label: 'Cập nhật Key',
+            onClick: () => router.push('/profile'),
+          },
+        })
+      } else {
+        toast.error(serverMsg || 'Không thể kết nối đến gia sư AI. Vui lòng thử lại.')
+      }
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'Xin lỗi, hiện tại hệ thống kết nối AI đang bận. Bạn vui lòng thử lại sau giây lát nhé!',
+          content: 'Xin lỗi, hiện tại hệ thống kết nối AI đang bận hoặc cần cấu hình API Key. Bạn vui lòng kiểm tra lại trong Hồ sơ cá nhân nhé!',
         },
       ])
     } finally {
@@ -112,6 +138,26 @@ export default function AiTutorPage() {
           </Select>
         </div>
       </div>
+
+      {/* Banner cảnh báo chưa có API Key */}
+      {!hasApiKey && (
+        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-xs">
+          <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-300">
+            <Sparkles className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div>
+              <p className="font-bold">Bạn chưa cấu hình Gemini API Key cá nhân</p>
+              <p className="text-[11px] text-amber-800/80 dark:text-amber-400/80">
+                Hãy gắn khóa API miễn phí từ Google để bắt đầu trò chuyện và nhận giải bài tập không giới hạn từ MathBot.
+              </p>
+            </div>
+          </div>
+          <Link href="/profile">
+            <Button size="sm" className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5 shrink-0 shadow-xs">
+              <Key className="h-3.5 w-3.5" /> Cập nhật API Key ngay
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Chat Messages Card */}
       <Card className="border border-indigo-100/80 dark:border-neutral-800 shadow-[0_10px_30px_rgba(79,70,229,0.06),0_4px_12px_rgba(6,182,212,0.06)] dark:shadow-none rounded-2xl flex flex-col h-[580px] bg-white dark:bg-neutral-900 transition-colors">

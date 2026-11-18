@@ -45,6 +45,7 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
     { label: 'Các bài tập của tôi', href: '/assignments', icon: ClipboardList },
     { label: 'Thống kê kết quả', href: '/statistics', icon: LineChart },
     { label: 'Trợ lý AI MathBot', href: '/ai-tutor', icon: BrainCircuit, badge: 'AI' },
+    { label: 'Hồ sơ & API Key', href: '/profile', icon: UserIcon },
   ]
 
   const handleLogout = async () => {
@@ -102,22 +103,24 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
 
         {/* User Card footer */}
         <div className="p-3 border-t border-slate-200/80 dark:border-neutral-800">
-          <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 dark:bg-neutral-800/80 border border-slate-100 dark:border-neutral-700/60 transition-colors">
-            <Avatar className="h-9 w-9 border border-blue-200 dark:border-orange-500/30">
-              <AvatarImage src={user?.avatar || ''} />
-              <AvatarFallback className="bg-blue-600 dark:bg-orange-500 text-white text-xs font-bold">
-                {user?.name?.slice(0, 2).toUpperCase() || 'HS'}
-              </AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-slate-800 dark:text-neutral-100 truncate">{user?.name || 'Học sinh'}</p>
-              <p className="text-[11px] text-slate-400 dark:text-neutral-400 truncate">{user?.email || ''}</p>
-            </div>
+          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-neutral-800/80 border border-slate-100 dark:border-neutral-700/60 transition-colors">
+            <Link href="/profile" className="flex items-center gap-2.5 flex-1 min-w-0 hover:opacity-80 transition-opacity">
+              <Avatar className="h-9 w-9 border border-blue-200 dark:border-orange-500/30 shrink-0">
+                <AvatarImage src={user?.avatar || ''} />
+                <AvatarFallback className="bg-blue-600 dark:bg-orange-500 text-white text-xs font-bold">
+                  {user?.name?.slice(0, 2).toUpperCase() || 'HS'}
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-slate-800 dark:text-neutral-100 truncate">{user?.name || 'Học sinh'}</p>
+                <p className="text-[11px] text-slate-400 dark:text-neutral-400 truncate">{user?.email || ''}</p>
+              </div>
+            </Link>
             <Button
               variant="ghost"
               size="icon"
               onClick={handleLogout}
-              className="text-slate-400 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400 h-8 w-8"
+              className="text-slate-400 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400 h-8 w-8 shrink-0"
               title="Đăng xuất"
             >
               <LogOut className="h-4 w-4" />
@@ -170,6 +173,11 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
                   <div className="text-[11px] text-slate-400 dark:text-neutral-400 truncate">{user?.email}</div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator className="dark:bg-neutral-800" />
+                <DropdownMenuItem asChild className="text-xs cursor-pointer">
+                  <Link href="/profile" className="flex items-center">
+                    <UserIcon className="mr-2 h-3.5 w-3.5" /> Hồ sơ & API Key
+                  </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleLogout} className="text-xs text-red-600 dark:text-red-400 cursor-pointer">
                   <LogOut className="mr-2 h-3.5 w-3.5" /> Đăng xuất
                 </DropdownMenuItem>

@@ -63,6 +63,9 @@ def update_user_profile(user: User, profile_data: UserProfileDto) -> User:
         user.avatar = profile_data.avatar
     if profile_data.new_password:
         user.set_password(profile_data.new_password)
+    if hasattr(profile_data, 'gemini_api_key') and profile_data.gemini_api_key is not None:
+        key_val = profile_data.gemini_api_key.strip()
+        user.gemini_api_key = key_val if key_val else None
 
     db.session.flush()
     return user

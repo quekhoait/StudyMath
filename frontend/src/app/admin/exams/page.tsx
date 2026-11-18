@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,7 +45,9 @@ import {
   FileUp,
   ImageIcon,
   ExternalLink,
-  Loader2
+  Loader2,
+  Edit3,
+  Key
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
@@ -54,6 +57,7 @@ import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 import { useAuthStore } from '@/stores/authStore'
 
 export default function AdminExamsPage() {
+  const router = useRouter()
   const { user } = useAuthStore()
   const isAdmin = user?.role === 'admin'
   const isTeacher = user?.role === 'teacher'
@@ -72,6 +76,7 @@ export default function AdminExamsPage() {
   const [examFormat, setExamFormat] = useState<'mcq' | 'essay' | 'pdf' | 'hybrid'>('mcq')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isUploadingSolutionImg, setIsUploadingSolutionImg] = useState(false)
+  const [editingExamId, setEditingExamId] = useState<number | null>(null)
 
   // Form State chung
   const [title, setTitle] = useState('')
@@ -85,60 +90,28 @@ export default function AdminExamsPage() {
   // State File PDF đính kèm khi tạo đề
   const [pdfFile, setPdfFile] = useState<{ name: string; size: string; dataUrl: string } | null>(null)
   const [isPdfUploading, setIsPdfUploading] = useState(false)
+  const [isScanningAi, setIsScanningAi] = useState(false)
+  const [pdfBase64, setPdfBase64] = useState<string | null>(null)
 
   // Form State cho Đề Trắc nghiệm (Tự động tạo hoặc Thủ công)
   const [mcqMode, setMcqMode] = useState<'auto' | 'manual'>('auto')
   const [questionCount, setQuestionCount] = useState('10')
+  const [showSolutionMode, setShowSolutionMode] = useState<'during' | 'after_submit' | 'never'>('after_submit')
 
-  // Danh sách câu hỏi Trắc nghiệm khi soạn Thủ công
-  const [mcqQuestions, setMcqQuestions] = useState<any[]>([
-    {
-      content: 'Câu 1: Cho biểu thức P = √x - 2. Điều kiện xác định của biểu thức P là:',
-      score: 1.0,
-      solution: 'Điều kiện để căn thức bậc hai có nghĩa là biểu thức dưới dấu căn phải không âm: x >= 0.',
-      options: [
-        { label: 'A', content: 'x >= 0', is_correct: true },
-        { label: 'B', content: 'x > 0', is_correct: false },
-        { label: 'C', content: 'x != 4', is_correct: false },
-        { label: 'D', content: 'x <= 0', is_correct: false },
-      ],
-    },
-    {
-      content: 'Câu 2: Hệ phương trình { 2x + y = 5; x - y = 1 } có nghiệm là:',
-      score: 1.0,
-      solution: 'Cộng hai phương trình ta được 3x = 6 => x = 2. Thay x = 2 vào phương trình thứ hai ta được y = 1.',
-      options: [
-        { label: 'A', content: '(x; y) = (2; 1)', is_correct: true },
-        { label: 'B', content: '(x; y) = (1; 2)', is_correct: false },
-        { label: 'C', content: '(x; y) = (3; -1)', is_correct: false },
-        { label: 'D', content: '(x; y) = (0; 5)', is_correct: false },
-      ],
-    },
-  ])
+  // Danh sách câu hỏi Trắc nghiệm khi soạn Thủ công (bắt đầu trống)
+  const [mcqQuestions, setMcqQuestions] = useState<any[]>([])
 
-  // Form State cho Đề Tự luận (Danh sách các câu hỏi tự luận)
-  const [essayQuestions, setEssayQuestions] = useState<any[]>([
-    {
-      content: 'Bài 1 (2.5 điểm): Cho biểu thức P = (√x / (√x + 2)) + (1 / (√x - 2)) ... Hãy rút gọn biểu thức P và tìm giá trị nguyên của x để P nhận giá trị nguyên.',
-      score: 2.5,
-      solution: 'Điều kiện xác định: x >= 0, x != 4. Quy đồng mẫu thức ta được P = ...',
-    },
-    {
-      content: 'Bài 2 (3.0 điểm): Cho phương trình bậc hai: x^2 - 2(m-1)x + m^2 - 3 = 0. Tìm các giá trị của tham số m để phương trình có hai nghiệm phân biệt thỏa mãn hệ thức: x1^2 + x2^2 = 10.',
-      score: 3.0,
-      solution: 'Tính delta phẩy = (m-1)^2 - (m^2 - 3) = -2m + 4 > 0 <=> m < 2. Áp dụng định lý Viète: x1 + x2 = 2(m-1), x1*x2 = m^2 - 3...',
-    },
-    {
-      content: 'Bài 3 (4.5 điểm): Cho đường tròn (O; R) và điểm A nằm ngoài đường tròn. Từ A kẻ hai tiếp tuyến AB, AC tới đường tròn (B, C là tiếp điểm)...',
-      score: 4.5,
-      solution: 'a) Chứng minh bốn điểm A, B, O, C cùng thuộc một đường tròn. b) Kẻ dây cung...',
-    }
-  ])
+  // Form State cho Đề Tự luận (Danh sách các câu hỏi tự luận, bắt đầu trống)
+  const [essayQuestions, setEssayQuestions] = useState<any[]>([])
 
   // Dialog Quản lý chia sẻ email học sinh cho đề Private
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [selectedExamForShare, setSelectedExamForShare] = useState<any>(null)
   const [newShareEmails, setNewShareEmails] = useState('')
+
+  // Dialog Yêu cầu cấu hình Gemini API Key
+  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
+  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
 
   const fetchExams = async () => {
     try {
@@ -272,6 +245,13 @@ export default function AdminExamsPage() {
       return
     }
 
+    // Đọc base64 lưu vào state
+    const reader = new FileReader()
+    reader.onload = () => {
+      setPdfBase64(reader.result as string)
+    }
+    reader.readAsDataURL(file)
+
     try {
       setIsPdfUploading(true)
       toast.info(`Đang tải tệp PDF "${file.name}" lên Cloudinary...`)
@@ -307,6 +287,158 @@ export default function AdminExamsPage() {
     }
   }
 
+  // Quét đề thi PDF bằng AI Gemini và tự động điền vào Form
+  const handleScanPdfWithAi = async (fileToScan?: File) => {
+    if (!hasApiKey) {
+      setApiKeyModalOpen(true)
+      return
+    }
+
+    const file = fileToScan
+    if (!file && !pdfBase64) {
+      toast.error('Vui lòng chọn file PDF để quét bằng AI!')
+      return
+    }
+
+    try {
+      setIsScanningAi(true)
+      const modeLabel = examFormat === 'mcq' ? 'trắc nghiệm' : examFormat === 'essay' ? 'tự luận' : 'toàn bộ đề thi'
+      toast.info(`Trí tuệ nhân tạo Gemini đang quét file PDF, trích xuất ${modeLabel}... Vui lòng đợi trong giây lát!`)
+
+      let res: any
+      if (file) {
+        const formData = new FormData()
+        formData.append('file', file)
+        formData.append('mode', examFormat)
+        if (examFormat === 'pdf') {
+          formData.append('save_pdf_to_cloud', 'true')
+        }
+        res = await apiClient.post('/ai/scan-pdf', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 120000,
+        })
+      } else {
+        res = await apiClient.post(
+          '/ai/scan-pdf',
+          {
+            pdf_base64: pdfBase64,
+            mode: examFormat,
+            save_pdf_to_cloud: examFormat === 'pdf',
+          },
+          {
+            timeout: 120000,
+          }
+        )
+      }
+
+      const data = res.data?.data
+      if (!data) {
+        throw new Error(res.data?.message || 'Không nhận được dữ liệu trích xuất từ AI.')
+      }
+
+      // 1. Điền tự động các trường thông tin chung
+      if (data.title) setTitle(data.title)
+      if (data.grade) setGrade(String(data.grade))
+      if (data.duration_minutes) setDuration(String(data.duration_minutes))
+      if (data.total_score) setTotalScore(String(data.total_score))
+      if (data.difficulty) setDifficulty(data.difficulty)
+
+      // 2. Chỉ lưu liên kết PDF khi tạo đề ở tab "Chỉ file PDF"
+      if (examFormat === 'pdf' && data.pdf_url) {
+        setPdfFile({
+          name: file?.name || 'De_thi_PDF.pdf',
+          size: 'Đã lưu Cloudinary',
+          dataUrl: data.pdf_url,
+        })
+      } else if (examFormat !== 'pdf') {
+        // Các hình thức Trắc nghiệm / Tự luận tuyệt đối KHÔNG lưu file PDF về cloud
+        setPdfFile(null)
+      }
+
+      // 3. Phân tách danh sách câu hỏi Trắc nghiệm và Tự luận theo tab hiện tại
+      const mcqList = Array.isArray(data.mcq_questions) ? data.mcq_questions : []
+      const essayList = Array.isArray(data.essay_questions) ? data.essay_questions : []
+
+      if (examFormat === 'mcq') {
+        if (mcqList.length > 0) {
+          setMcqQuestions(mcqList)
+          setMcqMode('manual')
+          toast.success(`AI đã trích xuất thành công ${mcqList.length} câu hỏi trắc nghiệm!`)
+        } else {
+          toast.warning('AI không tìm thấy câu hỏi trắc nghiệm nào trong file.')
+        }
+      } else if (examFormat === 'essay') {
+        if (essayList.length > 0) {
+          setEssayQuestions(essayList)
+          toast.success(`AI đã trích xuất thành công ${essayList.length} bài toán tự luận!`)
+        } else {
+          toast.warning('AI không tìm thấy bài toán tự luận nào trong file.')
+        }
+      } else if (examFormat === 'hybrid') {
+        if (mcqList.length > 0) {
+          setMcqQuestions(mcqList)
+          setMcqMode('manual')
+        }
+        if (essayList.length > 0) {
+          setEssayQuestions(essayList)
+        }
+        toast.success(`AI đã quét xong: ${mcqList.length} câu trắc nghiệm & ${essayList.length} câu tự luận!`)
+      } else if (examFormat === 'pdf') {
+        toast.success('Đã tải lên và đọc thông tin đề thi PDF thành công!')
+      }
+    } catch (err: any) {
+      console.error('Lỗi quét PDF AI:', err)
+      const serverMsg = err.response?.data?.message || err.message
+      if (err.response?.data?.data?.requires_api_key || serverMsg?.includes('Gemini API Key')) {
+        setApiKeyModalOpen(true)
+        return
+      }
+      toast.error(serverMsg || 'Quét đề bằng AI thất bại. Vui lòng thử lại.')
+    } finally {
+      setIsScanningAi(false)
+    }
+  }
+
+  // Chọn file PDF và kích hoạt quét AI ngay lập tức
+  const handleAiPdfFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!hasApiKey) {
+      setApiKeyModalOpen(true)
+      e.target.value = ''
+      return
+    }
+
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      toast.error('Vui lòng chọn đúng tệp định dạng PDF (.pdf)!')
+      return
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error('Kích thước file PDF không được vượt quá 25MB!')
+      return
+    }
+
+    // Đọc base64 lưu vào state
+    const reader = new FileReader()
+    reader.onload = () => {
+      setPdfBase64(reader.result as string)
+      if (examFormat === 'pdf') {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(2)
+        setPdfFile({
+          name: file.name,
+          size: `${sizeMb} MB`,
+          dataUrl: reader.result as string,
+        })
+      }
+    }
+    reader.readAsDataURL(file)
+
+    handleScanPdfWithAi(file)
+    e.target.value = ''
+  }
+
   // Tải lên ảnh đáp án cho câu hỏi tự luận lên Cloudinary
   const handleUploadSolutionImage = async (qIndex: number, file: File, isEssay: boolean = true) => {
     try {
@@ -339,6 +471,7 @@ export default function AdminExamsPage() {
 
   // Reset form tạo đề
   const handleOpenCreateDialog = (format: 'mcq' | 'essay' | 'pdf' | 'hybrid') => {
+    setEditingExamId(null)
     setExamFormat(format)
     setTitle('')
     setGrade('9')
@@ -349,10 +482,97 @@ export default function AdminExamsPage() {
     setSharedEmails('')
     setQuestionCount('10')
     setPdfFile(null)
+    setPdfBase64(null)
+    setIsScanningAi(false)
+    setShowSolutionMode('after_submit')
+    setMcqQuestions([])
+    setEssayQuestions([])
     setCreateExamDialogOpen(true)
   }
 
-  // Lưu Đề thi mới (Trắc nghiệm, Tự luận, Hỗn hợp hoặc Đề PDF)
+  // Mở Dialog Chỉnh sửa đề thi (Chỉ khi đề ở chế độ Riêng tư và chưa chia sẻ tới email nào)
+  const handleOpenEditExam = async (exam: any) => {
+    const isPrivate = exam.status === 'private' || !exam.is_public
+    const hasShared = exam.shared_emails && exam.shared_emails.length > 0
+    if (!isPrivate || hasShared) {
+      toast.warning('Chỉ được phép chỉnh sửa đề khi còn ở chế độ riêng tư (Private) và chưa gửi cho email nào.')
+      return
+    }
+
+    try {
+      let detail = exam
+      const res = await apiClient.get(`/exams/${exam.id}`)
+      if (res.data?.data) {
+        detail = res.data.data
+      }
+
+      setEditingExamId(detail.id)
+      setTitle(detail.title || '')
+      setGrade(String(detail.grade || '9'))
+      setDuration(String(detail.duration_minutes || '45'))
+      setTotalScore(String(detail.total_score || '10'))
+      setDifficulty(detail.difficulty || 'medium')
+      setVisibility('private')
+      setSharedEmails('')
+      setShowSolutionMode(detail.show_solution_mode || 'after_submit')
+
+      if (detail.type === 'pdf' || (detail.pdf_url && (!detail.questions || detail.questions.length === 0))) {
+        setExamFormat('pdf')
+        setPdfFile({
+          name: 'De_thi_PDF.pdf',
+          size: 'File hiện tại',
+          dataUrl: detail.pdf_url,
+        })
+        setMcqQuestions([])
+        setEssayQuestions([])
+      } else {
+        const allQuestions = Array.isArray(detail.questions) ? detail.questions : []
+        const mcqs = allQuestions.filter((q: any) => q.type !== 'essay' && q.options && q.options.length > 0)
+        const essays = allQuestions.filter((q: any) => q.type === 'essay' || !q.options || q.options.length === 0)
+
+        setMcqQuestions(
+          mcqs.map((q: any) => ({
+            id: q.id,
+            content: q.content || '',
+            score: q.score || 1.0,
+            solution: q.solution || '',
+            solution_image_url: q.solution_image_url || undefined,
+            options: (q.options || []).map((o: any) => ({
+              id: o.id,
+              label: o.label || 'A',
+              content: o.content || '',
+              is_correct: Boolean(o.is_correct),
+            })),
+          }))
+        )
+
+        setEssayQuestions(
+          essays.map((q: any) => ({
+            id: q.id,
+            content: q.content || '',
+            score: q.score || 2.0,
+            solution: q.solution || '',
+            solution_image_url: q.solution_image_url || undefined,
+          }))
+        )
+
+        if (mcqs.length > 0 && essays.length > 0) {
+          setExamFormat('hybrid')
+        } else if (essays.length > 0) {
+          setExamFormat('essay')
+        } else {
+          setExamFormat('mcq')
+          setMcqMode('manual')
+        }
+      }
+
+      setCreateExamDialogOpen(true)
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể tải chi tiết đề thi để chỉnh sửa.')
+    }
+  }
+
+  // Lưu Đề thi mới hoặc Cập nhật đề thi đã có
   const handleSaveExam = async () => {
     if (!title.trim()) {
       toast.error('Vui lòng nhập tên đề thi!')
@@ -362,11 +582,74 @@ export default function AdminExamsPage() {
     try {
       setIsSubmitting(true)
 
+      // NẾU ĐANG CHỈNH SỬA ĐỀ THI ĐÃ CÓ
+      if (editingExamId) {
+        let payload: any = {
+          title: title.trim(),
+          grade: Number(grade),
+          duration_minutes: Number(duration),
+          total_score: Number(totalScore),
+          difficulty,
+          show_solution_mode: showSolutionMode,
+        }
+
+        if (examFormat === 'pdf') {
+          payload.type = 'pdf'
+          payload.pdf_url = pdfFile?.dataUrl || ''
+        } else if (examFormat === 'hybrid') {
+          if (mcqQuestions.length === 0 && essayQuestions.length === 0) {
+            toast.error('Đề thi hỗn hợp phải có ít nhất một câu hỏi!')
+            setIsSubmitting(false)
+            return
+          }
+          payload.type = 'test'
+          payload.mcq_questions = mcqQuestions
+          payload.essay_questions = essayQuestions
+        } else if (examFormat === 'mcq') {
+          if (mcqQuestions.length === 0) {
+            toast.error('Đề thi trắc nghiệm phải có ít nhất một câu hỏi!')
+            setIsSubmitting(false)
+            return
+          }
+          for (let i = 0; i < mcqQuestions.length; i++) {
+            const q = mcqQuestions[i]
+            if (!q.content?.trim()) {
+              toast.error(`Vui lòng nhập nội dung cho Câu hỏi ${i + 1}!`)
+              setIsSubmitting(false)
+              return
+            }
+            const hasCorrect = q.options?.some((o: any) => o.is_correct)
+            if (!hasCorrect) {
+              toast.error(`Vui lòng chọn một đáp án đúng cho Câu hỏi ${i + 1}!`)
+              setIsSubmitting(false)
+              return
+            }
+          }
+          payload.type = 'test'
+          payload.questions = mcqQuestions
+        } else if (examFormat === 'essay') {
+          if (essayQuestions.length === 0) {
+            toast.error('Đề thi tự luận phải có ít nhất một câu hỏi tự luận!')
+            setIsSubmitting(false)
+            return
+          }
+          payload.type = 'test'
+          payload.essay_questions = essayQuestions
+        }
+
+        const res = await apiClient.put(`/exams/${editingExamId}`, payload)
+        toast.success(res.data?.message || 'Đã cập nhật đề thi thành công!')
+        setCreateExamDialogOpen(false)
+        setEditingExamId(null)
+        fetchExams()
+        return
+      }
+
       let res: any
 
       if (examFormat === 'pdf') {
-        // TẠO ĐỀ THI TỪ FILE PDF RIÊNG BIỆT
-        if (!pdfFile) {
+        // TẠO ĐỀ THI TỪ FILE PDF RIÊNG BIỆT (Chỉ chế độ này mới lưu PDF về Cloud)
+        if (!pdfFile?.dataUrl) {
           toast.error('Vui lòng tải lên file PDF đề thi từ máy tính!')
           setIsSubmitting(false)
           return
@@ -378,13 +661,13 @@ export default function AdminExamsPage() {
           duration_minutes: Number(duration),
           total_score: Number(totalScore),
           difficulty,
-          type: 'test',
+          type: 'pdf',
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
           pdf_url: pdfFile.dataUrl,
         })
       } else if (examFormat === 'hybrid') {
-        // Đề HỖN HỢP: Cả Trắc nghiệm lẫn Tự luận
+        // Đề HỖN HỢP: Cả Trắc nghiệm lẫn Tự luận (KHÔNG lưu file PDF)
         if (mcqQuestions.length === 0 && essayQuestions.length === 0) {
           toast.error('Đề thi hỗn hợp phải có ít nhất một câu hỏi!')
           setIsSubmitting(false)
@@ -400,12 +683,12 @@ export default function AdminExamsPage() {
           type: 'test',
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
+          show_solution_mode: showSolutionMode,
           questions: mcqQuestions,
           essay_questions: essayQuestions,
-          pdf_url: pdfFile?.dataUrl || undefined,
         })
       } else if (examFormat === 'mcq' && mcqMode === 'auto') {
-        // Tự động sinh trắc nghiệm theo số lượng câu từ ngân hàng
+        // Tự động sinh trắc nghiệm theo số lượng câu từ ngân hàng (KHÔNG lưu file PDF)
         res = await apiClient.post('/exams/generate', {
           title: title.trim(),
           grade: Number(grade),
@@ -415,10 +698,10 @@ export default function AdminExamsPage() {
           total_score: Number(totalScore),
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          pdf_url: pdfFile?.dataUrl || undefined,
+          show_solution_mode: showSolutionMode,
         })
       } else if (examFormat === 'mcq' && mcqMode === 'manual') {
-        // Trắc nghiệm nhập thủ công
+        // Trắc nghiệm nhập thủ công (KHÔNG lưu file PDF)
         if (mcqQuestions.length === 0) {
           toast.error('Đề thi trắc nghiệm thủ công phải có ít nhất một câu hỏi!')
           setIsSubmitting(false)
@@ -450,13 +733,13 @@ export default function AdminExamsPage() {
           type: 'test',
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
+          show_solution_mode: showSolutionMode,
           questions: mcqQuestions,
-          pdf_url: pdfFile?.dataUrl || undefined,
         })
       } else if (examFormat === 'essay') {
-        // Tạo đề tự luận
-        if (essayQuestions.length === 0 && !pdfFile) {
-          toast.error('Đề thi tự luận phải có ít nhất một câu hỏi hoặc đính kèm file PDF đề thi!')
+        // Tạo đề tự luận (KHÔNG lưu file PDF)
+        if (essayQuestions.length === 0) {
+          toast.error('Đề thi tự luận phải có ít nhất một câu hỏi tự luận!')
           setIsSubmitting(false)
           return
         }
@@ -470,8 +753,8 @@ export default function AdminExamsPage() {
           type: 'test',
           visibility,
           shared_emails: visibility === 'private' ? sharedEmails : undefined,
+          show_solution_mode: showSolutionMode,
           essay_questions: essayQuestions,
-          pdf_url: pdfFile?.dataUrl || undefined,
         })
       }
 
@@ -809,6 +1092,19 @@ export default function AdminExamsPage() {
                       <Eye className="h-3.5 w-3.5" /> Xem chi tiết đề
                     </Button>
 
+                    {/* Nút Chỉnh sửa: Chỉ khi đề ở trạng thái Riêng tư và chưa chia sẻ tới bất kỳ email nào */}
+                    {exam.status === 'private' && (!exam.shared_emails || exam.shared_emails.length === 0) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-xs h-8 text-amber-700 hover:text-amber-800 border-amber-300 hover:bg-amber-50 gap-1 font-semibold"
+                        onClick={() => handleOpenEditExam(exam)}
+                        title="Chỉnh sửa đề thi (Riêng tư & chưa chia sẻ email)"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" /> Sửa
+                      </Button>
+                    )}
+
                     {/* Nút Admin duyệt hoặc từ chối nếu đang chờ duyệt */}
                     {isAdmin && exam.status === 'pending_review' ? (
                       <div className="flex items-center gap-1">
@@ -1127,7 +1423,24 @@ export default function AdminExamsPage() {
             </div>
           )}
 
-          <DialogFooter className="border-t pt-3">
+          <DialogFooter className="border-t pt-3 flex items-center justify-between">
+            <div>
+              {selectedExamDetail?.status === 'private' && (!selectedExamDetail.shared_emails || selectedExamDetail.shared_emails.length === 0) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-amber-700 hover:text-amber-800 border-amber-300 hover:bg-amber-50 gap-1.5 font-semibold"
+                  onClick={() => {
+                    const examToEdit = selectedExamDetail
+                    setExamDetailModalOpen(false)
+                    handleOpenEditExam(examToEdit)
+                  }}
+                  title="Chỉnh sửa đề thi này"
+                >
+                  <Edit3 className="h-3.5 w-3.5" /> Chỉnh sửa đề thi
+                </Button>
+              )}
+            </div>
             <Button variant="outline" size="sm" onClick={() => setExamDetailModalOpen(false)} className="text-xs">
               Đóng
             </Button>
@@ -1136,9 +1449,15 @@ export default function AdminExamsPage() {
       </Dialog>
 
       {/* ========================================================================= */}
-      {/* DIALOG 2: TẠO ĐỀ THI MỚI (TRẮC NGHIỆM HOẶC TỰ LUẬN) */}
+      {/* DIALOG 2: TẠO HOẶC CHỈNH SỬA ĐỀ THI */}
       {/* ========================================================================= */}
-      <Dialog open={createExamDialogOpen} onOpenChange={setCreateExamDialogOpen}>
+      <Dialog
+        open={createExamDialogOpen}
+        onOpenChange={(open) => {
+          setCreateExamDialogOpen(open)
+          if (!open) setEditingExamId(null)
+        }}
+      >
         <DialogContent
           className="sm:max-w-3xl max-h-[92vh] overflow-y-auto"
           onPointerDownOutside={(e) => e.preventDefault()}
@@ -1146,7 +1465,9 @@ export default function AdminExamsPage() {
         >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              {examFormat === 'mcq' ? (
+              {editingExamId ? (
+                <><Edit3 className="h-5 w-5 text-amber-600" /> Chỉnh sửa đề thi</>
+              ) : examFormat === 'mcq' ? (
                 <><ListChecks className="h-5 w-5 text-indigo-600" /> Tạo đề thi Trắc nghiệm</>
               ) : examFormat === 'essay' ? (
                 <><FileSignature className="h-5 w-5 text-purple-600" /> Tạo đề thi Tự luận</>
@@ -1157,7 +1478,9 @@ export default function AdminExamsPage() {
               )}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              {examFormat === 'hybrid'
+              {editingExamId
+                ? 'Cập nhật lại thông tin đề thi, nội dung câu hỏi, đáp án và biểu điểm chi tiết (Đang ở chế độ Riêng tư)'
+                : examFormat === 'hybrid'
                 ? 'Đề thi tích hợp cả câu hỏi Trắc nghiệm và Tự luận (do Gemini AI quét hoặc bạn tự cấu hình)'
                 : examFormat === 'mcq'
                 ? 'Thiết lập đề thi trắc nghiệm (tự động sinh theo số câu từ ngân hàng hoặc thủ công)'
@@ -1168,6 +1491,84 @@ export default function AdminExamsPage() {
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
+            {/* BANNER QUÉT ĐỀ THI TỰ ĐỘNG BẰNG AI TỪ FILE PDF */}
+            <div className="border border-purple-200 bg-gradient-to-r from-purple-50 via-indigo-50 to-pink-50 p-3.5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-purple-600/30">
+                  {isScanningAi ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-5 w-5" />
+                  )}
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                    Quét đề tự động bằng AI
+                    <Badge className="bg-purple-100 text-purple-700 border-purple-200 text-[10px] font-semibold py-0 px-1.5">
+                      {examFormat === 'mcq'
+                        ? 'Chỉ cào Trắc nghiệm'
+                        : examFormat === 'essay'
+                        ? 'Chỉ cào Tự luận'
+                        : examFormat === 'pdf'
+                        ? 'Đọc đề PDF'
+                        : 'Trắc nghiệm & Tự luận'}
+                    </Badge>
+                  </h4>
+                  <p className="text-[11px] text-purple-800/80 mt-0.5">
+                    {examFormat === 'mcq'
+                      ? 'Chọn file PDF đề thi, AI chỉ cào phần trắc nghiệm điền vào form (không lưu PDF về cloud).'
+                      : examFormat === 'essay'
+                      ? 'Chọn file PDF đề thi, AI chỉ cào phần tự luận điền vào form (không lưu PDF về cloud).'
+                      : examFormat === 'pdf'
+                      ? ''
+                      : 'Chọn file PDF đề thi, AI sẽ trích xuất cả trắc nghiệm & tự luận vào form.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                {!hasApiKey ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setApiKeyModalOpen(true)}
+                    className="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <Key className="h-3.5 w-3.5" /> Chưa có API Key (Cài đặt ngay)
+                  </Button>
+                ) : (
+                  <>
+                    <input
+                      type="file"
+                      id="exam-modal-ai-scan-pdf"
+                      accept="application/pdf,.pdf"
+                      onChange={handleAiPdfFileSelect}
+                      className="hidden"
+                      disabled={isScanningAi}
+                    />
+                    <label
+                      htmlFor="exam-modal-ai-scan-pdf"
+                      className={`w-full sm:w-auto text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                        isScanningAi
+                          ? 'bg-purple-300 text-white pointer-events-none'
+                          : 'bg-purple-600 hover:bg-purple-700 text-white active:scale-95'
+                      }`}
+                    >
+                      {isScanningAi ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang quét đề...
+                        </>
+                      ) : (
+                        <>
+                          <FileUp className="h-3.5 w-3.5" /> Chọn PDF & Quét ngay
+                        </>
+                      )}
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+
             {/* Chuyển đổi định dạng đề: Trắc nghiệm / Tự luận / Hỗn hợp / Đề PDF */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 bg-slate-100 rounded-xl">
               <button
@@ -1258,6 +1659,58 @@ export default function AdminExamsPage() {
                 />
               </div>
             </div>
+
+            {/* Cấu hình hiển thị đáp án cho đề Trắc nghiệm hoặc Hỗn hợp */}
+            {(examFormat === 'mcq' || examFormat === 'hybrid') && (
+              <div className="space-y-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <span>⚙️ Cấu hình hiển thị đáp án:</span>
+                  </label>
+                  <Badge variant="outline" className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border-indigo-200">
+                    {showSolutionMode === 'during' ? 'Xem lời giải lúc làm' : showSolutionMode === 'after_submit' ? 'Xem sau khi nộp' : 'Không lộ đáp án'}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowSolutionMode('during')}
+                    className={`p-2.5 rounded-lg border text-xs text-left transition-all ${
+                      showSolutionMode === 'during'
+                        ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold ring-1 ring-blue-500 shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100/60'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900">1. Lúc làm bài</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Biết đúng/sai và xem lời giải ngay khi chọn</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSolutionMode('after_submit')}
+                    className={`p-2.5 rounded-lg border text-xs text-left transition-all ${
+                      showSolutionMode === 'after_submit'
+                        ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold ring-1 ring-blue-500 shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100/60'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900">2. Sau khi nộp bài</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Chỉ xem đáp án & lời giải sau khi nộp (Mặc định)</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSolutionMode('never')}
+                    className={`p-2.5 rounded-lg border text-xs text-left transition-all ${
+                      showSolutionMode === 'never'
+                        ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold ring-1 ring-blue-500 shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100/60'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900">3. Không hiển thị đáp án</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Chỉ biết điểm số, tuyệt đối giấu đáp án</p>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* ĐỐI VỚI ĐỀ TRẮC NGHIỆM HOẶC HỖN HỢP */}
             {(examFormat === 'mcq' || examFormat === 'hybrid') && (
@@ -1523,6 +1976,23 @@ export default function AdminExamsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleScanPdfWithAi()}
+                          disabled={isScanningAi}
+                          className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-8 gap-1.5 font-bold shadow-xs"
+                        >
+                          {isScanningAi ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang quét đề...
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="h-3.5 w-3.5" /> Quét đề bằng AI
+                            </>
+                          )}
+                        </Button>
                         <a
                           href={pdfFile.dataUrl}
                           target="_blank"
@@ -1697,77 +2167,6 @@ export default function AdminExamsPage() {
               </div>
             )}
 
-            {/* ĐÍNH KÈM TÀI LIỆU / FILE ĐỀ THI PDF (TÙY CHỌN CHO ĐỀ TRẮC NGHIỆM VÀ TỰ LUẬN) */}
-            {examFormat !== 'pdf' && (
-              <div className="border border-slate-200 bg-slate-50/70 p-3.5 rounded-xl space-y-2.5">
-                <label className="text-xs font-semibold text-slate-800 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <FileText className="h-4 w-4 text-red-500" />
-                    Đính kèm File đề thi PDF (Tùy chọn)
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-normal">Hỗ trợ file .pdf tối đa 25MB</span>
-                </label>
-
-                {!pdfFile ? (
-                  <div className="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-4 bg-white text-center transition-colors">
-                    <input
-                      type="file"
-                      id="exam-pdf-upload"
-                      accept="application/pdf,.pdf"
-                      onChange={handlePdfUpload}
-                      className="hidden"
-                    />
-                    <label
-                      htmlFor="exam-pdf-upload"
-                      className="cursor-pointer flex flex-col items-center justify-center gap-1.5"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-red-50 text-red-500 flex items-center justify-center shadow-xs">
-                        <FileUp className="h-5 w-5" />
-                      </div>
-                      <span className="text-xs font-semibold text-indigo-600 hover:underline">
-                        {isPdfUploading ? 'Đang đọc file...' : 'Nhấn vào đây để tải file PDF đề thi lên'}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        Học sinh và giáo viên có thể xem trực tiếp hoặc tải về máy
-                      </span>
-                    </label>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-red-200 shadow-xs">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs shrink-0">
-                        PDF
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate">{pdfFile.name}</p>
-                        <p className="text-[11px] text-slate-400">{pdfFile.size}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <a
-                        href={pdfFile.dataUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1.5 rounded-lg font-medium"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> Mở xem trực tiếp
-                      </a>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setPdfFile(null)}
-                        className="text-red-500 hover:text-red-700 hover:bg-red-50 h-8 w-8 p-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* CHẾ ĐỘ HIỂN THỊ: CÔNG KHAI (PUBLIC) HOẶC RIÊNG TƯ (PRIVATE) */}
             <div className="space-y-2 pt-1 border-t border-slate-200">
               <label className="text-xs font-semibold text-slate-700 block">Quyền hiển thị đề thi:</label>
@@ -1826,7 +2225,15 @@ export default function AdminExamsPage() {
           </div>
 
           <DialogFooter className="pt-3 border-t">
-            <Button variant="outline" size="sm" onClick={() => setCreateExamDialogOpen(false)} className="text-xs">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCreateExamDialogOpen(false)
+                setEditingExamId(null)
+              }}
+              className="text-xs"
+            >
               Hủy
             </Button>
             <Button
@@ -1836,7 +2243,9 @@ export default function AdminExamsPage() {
               className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5"
             >
               <Check className="h-4 w-4" />
-              {isSubmitting ? 'Đang tạo...' : 'Tạo đề thi'}
+              {isSubmitting
+                ? (editingExamId ? 'Đang lưu...' : 'Đang tạo...')
+                : (editingExamId ? 'Lưu thay đổi' : 'Tạo đề thi')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1910,6 +2319,51 @@ export default function AdminExamsPage() {
             >
               <Check className="h-3.5 w-3.5" />
               {isSubmitting ? 'Đang lưu...' : 'Thêm quyền cho học sinh'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG 4: CẢNH BÁO YÊU CẦU CẤU HÌNH GEMINI API KEY */}
+      {/* ========================================================================= */}
+      <Dialog open={apiKeyModalOpen} onOpenChange={setApiKeyModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2 text-purple-950 dark:text-purple-200">
+              <Sparkles className="h-5 w-5 text-purple-600" />
+              Yêu cầu cấu hình Gemini API Key
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Để sử dụng tính năng quét đề tự động bằng AI, bạn cần cấu hình khóa Gemini API của riêng mình (hoàn toàn miễn phí).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-300 space-y-1.5">
+              <p className="font-bold flex items-center gap-1.5">
+                <AlertCircle className="h-4 w-4 text-amber-600" />
+                Tài khoản chưa được thiết lập API Key
+              </p>
+              <p className="text-[11px] text-amber-800/90 dark:text-amber-400/90">
+                Hãy đến trang <strong>Hồ sơ cá nhân (Profile)</strong> để gắn Gemini API Key của bạn. Sau khi lưu, bạn có thể quét đề thi PDF không giới hạn.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t">
+            <Button variant="outline" size="sm" onClick={() => setApiKeyModalOpen(false)} className="text-xs">
+              Đóng
+            </Button>
+            <Button
+              size="sm"
+              className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5"
+              onClick={() => {
+                setApiKeyModalOpen(false)
+                router.push('/admin/profile')
+              }}
+            >
+              <Key className="h-4 w-4" /> Đến trang Hồ sơ & Cài đặt Key
             </Button>
           </DialogFooter>
         </DialogContent>

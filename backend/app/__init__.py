@@ -199,6 +199,10 @@ def create_app(config_class=Config):
                     with db.engine.connect() as conn:
                         conn.execute(text("ALTER TABLE exams ADD COLUMN pdf_url TEXT NULL"))
                         conn.commit()
+                if 'show_solution_mode' not in e_cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE exams ADD COLUMN show_solution_mode VARCHAR(50) DEFAULT 'after_submit'"))
+                        conn.commit()
         except Exception as e:
             print(f"[*] auto_migrate warning: {e}")
 

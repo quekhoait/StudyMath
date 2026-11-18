@@ -13,6 +13,7 @@ class CreateExamDto(Schema):
     difficulty = fields.String(load_default='medium', validate=validate.OneOf(['easy', 'medium', 'hard', 'very_hard']))
     type = fields.String(load_default='test', validate=validate.OneOf(['test', 'practice', 'assignment']))
     pdf_url = fields.String(required=False, allow_none=True)
+    show_solution_mode = fields.String(load_default='after_submit', validate=validate.OneOf(['during', 'after_submit', 'never']))
     visibility = fields.String(required=False, allow_none=True)
     shared_emails = fields.String(required=False, allow_none=True)
     questions = fields.List(fields.Dict(), required=False)
@@ -20,5 +21,6 @@ class CreateExamDto(Schema):
 
 
 class SubmitExamDto(Schema):
-    answers = fields.Dict(required=True)  # {question_id: answer_value}
+    answers = fields.Dict(load_default={})  # {question_id: answer_value}
+    file_url = fields.String(required=False, allow_none=True)  # File PDF bài làm của học sinh
 

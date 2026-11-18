@@ -199,32 +199,29 @@ export default function ExamsPage() {
                   <Clock className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> {exam.duration_minutes || 45} phút
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> {exam.questions_count || 20} câu
+                  <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" />{' '}
+                  {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0))
+                    ? 'Tệp PDF'
+                    : `${exam.questions_count || 20} câu`}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Award className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> Thang {exam.total_score || 10}đ
                 </span>
               </div>
 
-              {exam.pdf_url && (
-                <div className="pt-0.5">
-                  <a
-                    href={exam.pdf_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 px-2.5 py-1 rounded-lg font-medium transition-colors w-full justify-center"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <FileText className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" /> Xem đề PDF trực tiếp
-                  </a>
-                </div>
+              {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0)) ? (
+                <Link href={`/practice/${exam.id}`} className="block">
+                  <Button className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs h-9 font-medium rounded-xl gap-2">
+                    <FileText className="h-4 w-4" /> Xem đề thi (PDF)
+                  </Button>
+                </Link>
+              ) : (
+                <Link href={`/practice/${exam.id}`} className="block">
+                  <Button className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-9 font-medium rounded-xl">
+                    Bắt đầu làm bài
+                  </Button>
+                </Link>
               )}
-
-              <Link href={`/practice/${exam.id}`} className="block">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-9 font-medium rounded-xl">
-                  Bắt đầu làm bài
-                </Button>
-              </Link>
             </CardContent>
           </Card>
         ))}

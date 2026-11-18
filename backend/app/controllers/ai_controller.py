@@ -1,6 +1,7 @@
 import base64
 from flask import Blueprint, request
 from flask_jwt_extended import get_jwt_identity
+from app.repositories import user_repo
 from app.services import ai_service, cloudinary_service
 from app.services.gemini_service import GeminiService
 from app.utils.auth_helpers import role_required
@@ -9,12 +10,31 @@ from app.utils.json import NewPackage, StatusResponse
 ai_api = Blueprint('ai_api', __name__, url_prefix='/api/ai')
 
 
+def _get_current_user_api_key():
+    raw_id = get_jwt_identity()
+    if not raw_id:
+        return None
+    user = user_repo.find_by_id(int(raw_id))
+    if user and user.gemini_api_key and user.gemini_api_key.strip():
+        return user.gemini_api_key.strip()
+    return None
+
+
 @ai_api.route('/chat', methods=['POST'])
 @role_required('student', 'teacher', 'admin')
 def ai_chat():
     """
     Hỏi đáp, hướng dẫn giải Toán THCS tương tác trực tiếp với MathBot AI (Gemini).
     """
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng trợ lý AI.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
     data = request.get_json(silent=True) or {}
     message = data.get('message', '').strip()
     mode = data.get('mode', 'guide')
@@ -28,7 +48,7 @@ def ai_chat():
         )
 
     try:
-        gemini = GeminiService()
+        gemini = GeminiService(api_key=api_key)
         reply = gemini.tutor_math(message, mode=mode, history=history)
         return NewPackage(
             status=StatusResponse.SUCCESS,
@@ -52,13 +72,22 @@ def ai_chat():
 @ai_api.route('/extract', methods=['POST'])
 @role_required('admin', 'teacher')
 def extract_questions():
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng tính năng cào dữ liệu AI.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
     raw_id = get_jwt_identity()
     user_id = int(raw_id)
     data = request.get_json() or {}
     query = data.get('query', '').strip()
     grade = data.get('grade', 9)
 
-    result = ai_service.extract_questions_with_ai(query, int(grade), user_id)
+    result = ai_service.extract_questions_with_ai(query, int(grade), user_id, api_key=api_key)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message=f'Trợ lý AI đã trích xuất thành công {result["count"]} câu hỏi!',
@@ -74,6 +103,15 @@ def scan_pdf_exam():
     Quét tài liệu PDF đề thi bằng Gemini 2.5 Flash để soạn đề gồm cả Trắc nghiệm & Tự luận.
     Đồng thời tự động lưu trữ file PDF lên Cloudinary để làm tài liệu đính kèm đề thi.
     """
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng tính năng quét đề AI.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
     pdf_base64 = None
     pdf_url = None
 
@@ -97,6 +135,18 @@ def scan_pdf_exam():
         existing_pdf_url = body.get('pdf_url')
         if existing_pdf_url and str(existing_pdf_url).startswith('http'):
             pdf_url = existing_pdf_url
+            if not pdf_base64:
+                try:
+                    import urllib.request
+                    with urllib.request.urlopen(existing_pdf_url, timeout=30) as url_resp:
+                        url_bytes = url_resp.read()
+                        pdf_base64 = base64.b64encode(url_bytes).decode('utf-8')
+                except Exception as dl_err:
+                    return NewPackage(
+                        status=StatusResponse.ERROR,
+                        message=f'Không thể tải dữ liệu file PDF từ liên kết: {str(dl_err)}',
+                        status_code=400
+                    )
 
     if not pdf_base64:
         return NewPackage(
@@ -105,12 +155,16 @@ def scan_pdf_exam():
             status_code=400
         )
 
-    try:
-        gemini = GeminiService()
-        parsed_exam = gemini.scan_pdf_exam(pdf_base64)
+    mode = request.form.get('mode') or (request.get_json(silent=True) or {}).get('mode', 'all')
+    save_pdf_to_cloud = (request.form.get('save_pdf_to_cloud') or (request.get_json(silent=True) or {}).get('save_pdf_to_cloud')) in ['true', True, '1']
 
-        # Upload tài liệu lên Cloudinary nếu chưa có URL
-        if not pdf_url:
+    try:
+        gemini = GeminiService(api_key=api_key)
+        parsed_exam = gemini.scan_pdf_exam(pdf_base64, mode=mode)
+
+        # Chỉ lưu file PDF lên Cloudinary nếu người dùng yêu cầu rõ ràng (chế độ Chỉ file PDF)
+        # Các hình thức tạo đề Trắc nghiệm / Tự luận chỉ đọc tạm file và trích xuất câu hỏi, không lưu PDF lên cloud
+        if save_pdf_to_cloud and not pdf_url:
             try:
                 if raw_file:
                     raw_file.seek(0)
@@ -120,15 +174,24 @@ def scan_pdf_exam():
                     pdf_url = cloudinary_service.upload_file(raw_data_uri, resource_type='raw', folder='studymath/exams')
             except Exception:
                 pdf_url = existing_pdf_url
+        else:
+            pdf_url = None
 
         parsed_exam['pdf_url'] = pdf_url
 
         mcq_count = len(parsed_exam.get('mcq_questions', []))
         essay_count = len(parsed_exam.get('essay_questions', []))
 
+        if mode == 'mcq':
+            msg = f'AI đã quét và trích xuất thành công {mcq_count} câu trắc nghiệm!'
+        elif mode == 'essay':
+            msg = f'AI đã quét và trích xuất thành công {essay_count} câu tự luận!'
+        else:
+            msg = f'AI đã quét và soạn xong đề thi: {mcq_count} câu trắc nghiệm & {essay_count} câu tự luận!'
+
         return NewPackage(
             status=StatusResponse.SUCCESS,
-            message=f'AI đã quét và soạn xong đề thi: {mcq_count} câu trắc nghiệm & {essay_count} câu tự luận!',
+            message=msg,
             data=parsed_exam,
             status_code=200
         )
@@ -149,6 +212,15 @@ def format_math():
     Sử dụng AI Gemini để nhận diện và sửa các công thức toán học bị vỡ, xáo trộn
     do copy-paste từ PDF/Word, chuyển thành định dạng LaTeX KaTeX ($...$).
     """
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng AI sửa công thức.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
     data = request.get_json(silent=True) or {}
     text = data.get('text', '').strip()
     if not text:
@@ -159,7 +231,7 @@ def format_math():
         )
 
     try:
-        gemini = GeminiService()
+        gemini = GeminiService(api_key=api_key)
         formatted = gemini.format_math_text(text)
         return NewPackage(
             status=StatusResponse.SUCCESS,

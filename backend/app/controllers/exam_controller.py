@@ -64,6 +64,21 @@ def create_exam():
     )
 
 
+@exam_api.route('/<int:exam_id>', methods=['PUT'])
+@role_required('admin', 'teacher')
+def update_exam(exam_id):
+    raw_id = get_jwt_identity()
+    user = user_repo.get_by_id(int(raw_id))
+    data = request.get_json() or {}
+    result = exam_service.update_exam(exam_id, data, user)
+    return NewPackage(
+        status=StatusResponse.SUCCESS,
+        message='Đã cập nhật đề thi thành công!',
+        data=result,
+        status_code=200
+    )
+
+
 @exam_api.route('/generate', methods=['POST'])
 @role_required('admin', 'teacher')
 def generate_exam():
@@ -201,6 +216,21 @@ def start_exam(exam_id):
     )
 
 
+@exam_api.route('/<int:exam_id>/my-submission', methods=['GET'])
+@jwt_required()
+def get_my_submission(exam_id):
+    raw_id = get_jwt_identity()
+    user_id = int(raw_id)
+    from app.models.assignment_model import Submission
+    sub = Submission.query.filter_by(exam_id=exam_id, student_id=user_id).order_by(Submission.id.desc()).first()
+    return NewPackage(
+        status=StatusResponse.SUCCESS,
+        message='Lấy bài làm gần nhất thành công.',
+        data=sub.to_dict() if sub else None,
+        status_code=200
+    )
+
+
 @exam_api.route('/<int:exam_id>/submit', methods=['POST'])
 @jwt_required()
 def submit_exam(exam_id):
@@ -208,7 +238,12 @@ def submit_exam(exam_id):
     user_id = int(raw_id)
     data = request.get_json() or {}
     validated_data = SubmitExamDto().load(data)
-    result = exam_service.submit_exam(exam_id, user_id, validated_data['answers'])
+    result = exam_service.submit_exam(
+        exam_id,
+        user_id,
+        validated_data.get('answers', {}),
+        file_url=validated_data.get('file_url')
+    )
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Nộp bài thi thành công!',

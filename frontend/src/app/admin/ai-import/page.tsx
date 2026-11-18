@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,11 +19,17 @@ import {
   ExternalLink,
   ShieldCheck,
   AlertCircle,
+  Key,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { useAuthStore } from '@/stores/authStore'
 
 export default function AdminAiImportPage() {
+  const router = useRouter()
+  const { user } = useAuthStore()
+  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
+
   const [query, setQuery] = useState('Đề thi học kỳ 1 Toán 9 hình học đường tròn')
   const [grade, setGrade] = useState('9')
   const [source, setSource] = useState('web')
@@ -61,6 +69,16 @@ export default function AdminAiImportPage() {
   const handleStartSearch = async () => {
     if (!query.trim()) {
       toast.error('Vui lòng nhập từ khóa tìm kiếm tài liệu!')
+      return
+    }
+
+    if (!hasApiKey) {
+      toast.error('Bạn cần cấu hình Gemini API Key trong Hồ sơ cá nhân trước khi sử dụng AI thu thập câu hỏi!', {
+        action: {
+          label: 'Đến Hồ sơ',
+          onClick: () => router.push('/admin/profile'),
+        },
+      })
       return
     }
 
@@ -128,6 +146,26 @@ export default function AdminAiImportPage() {
           Tự động tìm kiếm đề Toán THCS trên Internet, phân tích, định dạng công thức LaTeX và chờ Quản trị viên duyệt trước khi nạp vào hệ thống
         </p>
       </div>
+
+      {/* Banner cảnh báo chưa có API Key */}
+      {!hasApiKey && (
+        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-xs">
+          <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-300">
+            <Sparkles className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div>
+              <p className="font-bold">Bạn chưa cấu hình Gemini API Key cá nhân</p>
+              <p className="text-[11px] text-amber-800/80 dark:text-amber-400/80">
+                Vui lòng gắn API Key cá nhân để AI có thể cào, quét và trích xuất câu hỏi từ tài liệu Toán trên Internet.
+              </p>
+            </div>
+          </div>
+          <Link href="/admin/profile">
+            <Button size="sm" className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5 shrink-0 shadow-xs">
+              <Key className="h-3.5 w-3.5" /> Cập nhật API Key
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Search Configuration Card */}
       <Card className="border-slate-200 shadow-sm rounded-2xl">

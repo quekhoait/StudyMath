@@ -131,50 +131,11 @@ export default function AdminClassesPage() {
   const [isModalScanningAi, setIsModalScanningAi] = useState(false)
   const [isModalUploadingSolutionImg, setIsModalUploadingSolutionImg] = useState(false)
 
-  // Danh sách câu hỏi trắc nghiệm khi tự soạn trong modal (Form nhập đề)
-  const [newMcqQuestions, setNewMcqQuestions] = useState<any[]>([
-    {
-      content: 'Câu 1: Cho biểu thức P = √x - 2. Điều kiện xác định của biểu thức P là:',
-      score: 2.5,
-      options: [
-        { label: 'A', content: 'x >= 0', is_correct: true },
-        { label: 'B', content: 'x > 0', is_correct: false },
-        { label: 'C', content: 'x >= 2', is_correct: false },
-        { label: 'D', content: 'x != 4', is_correct: false },
-      ],
-      solution: 'Biểu thức chứa căn thức bậc hai √x xác định khi và chỉ khi x >= 0. Đáp án đúng là A.'
-    },
-    {
-      content: 'Câu 2: Phương trình bậc hai x^2 - 5x + 6 = 0 có tập nghiệm là:',
-      score: 2.5,
-      options: [
-        { label: 'A', content: 'S = {1; 6}', is_correct: false },
-        { label: 'B', content: 'S = {2; 3}', is_correct: true },
-        { label: 'C', content: 'S = {-2; -3}', is_correct: false },
-        { label: 'D', content: 'S = {-1; -6}', is_correct: false },
-      ],
-      solution: 'Phân tích thành nhân tử (x - 2)(x - 3) = 0 <=> x = 2 hoặc x = 3. Đáp án đúng là B.'
-    }
-  ])
+  // Danh sách câu hỏi trắc nghiệm khi tự soạn trong modal (Form nhập đề, bắt đầu trống)
+  const [newMcqQuestions, setNewMcqQuestions] = useState<any[]>([])
 
-  // Danh sách câu hỏi tự luận khi tự soạn trong modal
-  const [newEssayQuestions, setNewEssayQuestions] = useState<any[]>([
-    {
-      content: 'Bài 1 (2.5 điểm): Cho biểu thức P = ... Hãy rút gọn biểu thức P.',
-      score: 2.5,
-      solution: 'Điều kiện xác định và các bước biến đổi...',
-    },
-    {
-      content: 'Bài 2 (3.5 điểm): Giải bài toán bằng cách lập phương trình hoặc hệ phương trình...',
-      score: 3.5,
-      solution: 'Gọi ẩn và thiết lập hệ phương trình...',
-    },
-    {
-      content: 'Bài 3 (4.0 điểm): Cho tam giác ABC vuông tại A, đường cao AH...',
-      score: 4.0,
-      solution: 'Vẽ hình và chứng minh tam giác đồng dạng...',
-    }
-  ])
+  // Danh sách câu hỏi tự luận khi tự soạn trong modal (bắt đầu trống)
+  const [newEssayQuestions, setNewEssayQuestions] = useState<any[]>([])
 
   // State File PDF đính kèm khi giao bài / tạo đề cho lớp
   const [newExamPdfFile, setNewExamPdfFile] = useState<{ name: string; size: string; dataUrl: string } | null>(null)
@@ -537,6 +498,8 @@ export default function AdminClassesPage() {
     setNewExamDuration('45')
     setNewExamDifficulty('mixed')
     setNewExamTotalScore('10')
+    setNewMcqQuestions([])
+    setNewEssayQuestions([])
 
     setAssignTargetType('class')
     setAssignSelectedStudentIds([])

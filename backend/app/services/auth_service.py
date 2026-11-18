@@ -348,18 +348,15 @@ def update_profile(user_id: int, profile_data: UserProfileDto):
 
         # Kiểm tra mật khẩu hiện tại nếu muốn đổi mật khẩu mới
         if profile_data.new_password:
-            if not profile_data.current_password or not user.check_password(profile_data.current_password):
-                raise AppException("Mật khẩu hiện tại không đúng.", status_code=400)
-
-        print(
-            f"Updating profile for user {user_id} with data: {profile_data}", flush=True
-        )
+            if user.password_hash:
+                if not profile_data.current_password:
+                    raise AppException("Vui lòng nhập mật khẩu hiện tại để đổi mật khẩu.", status_code=400)
+                if not user.check_password(profile_data.current_password):
+                    raise AppException("Mật khẩu hiện tại không chính xác.", status_code=400)
 
         updated_profile = user_repo.update_user_profile(user, profile_data)
-
-        print(f"Updated profile for user {user_id}: {updated_profile}", flush=True)
         db.session.commit()
-        return updated_profile
+        return updated_profile.to_dict()
     except (AppException, ValidationError):
         db.session.rollback()
         raise
