@@ -1,18 +1,15 @@
 from flask import Blueprint, request
-from flask_jwt_extended import jwt_required, get_jwt_identity
 from app.services import class_service
-from app.repositories import user_repo
-from app.utils.auth_helpers import role_required
+from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.json import NewPackage, StatusResponse
 
 class_api = Blueprint('class_api', __name__, url_prefix='/api/classes')
 
 
 @class_api.route('', methods=['GET'])
-@jwt_required()
+@role_required('admin', 'teacher', 'student')
 def get_classes():
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     result = class_service.get_classes_for_user(user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
@@ -25,8 +22,7 @@ def get_classes():
 @class_api.route('/<int:class_id>', methods=['GET'])
 @role_required('admin', 'teacher')
 def get_class_detail(class_id):
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     result = class_service.get_class_detail(class_id, user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
@@ -39,8 +35,7 @@ def get_class_detail(class_id):
 @class_api.route('/<int:class_id>/assignments', methods=['GET'])
 @role_required('admin', 'teacher')
 def get_class_assignments(class_id):
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     result = class_service.get_class_assignments(class_id, user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
@@ -53,8 +48,7 @@ def get_class_assignments(class_id):
 @class_api.route('', methods=['POST'])
 @role_required('admin', 'teacher')
 def create_class():
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     data = request.get_json() or {}
     result = class_service.create_class(data, user)
     return NewPackage(
@@ -68,8 +62,7 @@ def create_class():
 @class_api.route('/<int:class_id>/students', methods=['POST'])
 @role_required('admin', 'teacher')
 def add_student(class_id):
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     data = request.get_json() or {}
     result = class_service.add_student_by_email(class_id, data, user)
     return NewPackage(
@@ -83,8 +76,7 @@ def add_student(class_id):
 @class_api.route('/<int:class_id>/students/<int:student_id>', methods=['DELETE'])
 @role_required('admin', 'teacher')
 def remove_student(class_id, student_id):
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     class_service.remove_student_from_class(class_id, student_id, user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
@@ -96,12 +88,12 @@ def remove_student(class_id, student_id):
 @class_api.route('/<int:class_id>', methods=['DELETE'])
 @role_required('admin', 'teacher')
 def delete_class(class_id):
-    raw_id = get_jwt_identity()
-    user = user_repo.get_by_id(int(raw_id))
+    user = get_current_user()
     class_service.delete_class(class_id, user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Đã xóa lớp học thành công.',
         status_code=200
     )
+
 

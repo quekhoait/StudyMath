@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
@@ -17,10 +17,15 @@ import {
   User as UserIcon,
   Share2,
   ClipboardList,
+  Box,
+  Flame,
+  Snowflake,
+  Trophy,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,12 +36,31 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
+import { apiClient } from '@/lib/api/client'
+import type { StreakInfo } from '@/components/student/StreakBadgeCard'
 
 export function StudentLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const { user, logout } = useAuthStore()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [streak, setStreak] = useState<StreakInfo | null>(null)
+
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    apiClient
+      .get('/statistics/streak')
+      .then((res) => {
+        if (!cancelled && res.data?.data) {
+          setStreak(res.data.data)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, pathname])
 
   const navItems = [
     { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -45,6 +69,7 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
     { label: 'Các bài tập của tôi', href: '/assignments', icon: ClipboardList },
     { label: 'Thống kê kết quả', href: '/statistics', icon: LineChart },
     { label: 'Trợ lý AI MathBot', href: '/ai-tutor', icon: BrainCircuit, badge: 'AI' },
+    { label: 'Hình học 3D AI', href: '/spatial-3d', icon: Box, badge: '3D' },
     { label: 'Hồ sơ & API Key', href: '/profile', icon: UserIcon },
   ]
 
@@ -151,10 +176,89 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
             {/* Theme Toggle Button (Light Blue vs Dark Orange) */}
             <ThemeToggle />
 
-            <Button variant="ghost" size="icon" className="relative text-slate-500 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-neutral-200">
-              <Bell className="h-4 w-4" />
-              <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-blue-600 dark:bg-orange-500" />
-            </Button>
+            {/* Streak Pill bên cạnh chuông thông báo */}
+            {(() => {
+              const cur = streak?.current_streak ?? (user as any)?.current_streak ?? 0
+              const longest = streak?.longest_streak ?? (user as any)?.longest_streak ?? 0
+              const freezes = streak?.streak_freezes ?? (user as any)?.streak_freezes ?? 0
+              const tier = streak?.badge?.tier || (cur >= 30 ? 'diamond' : cur >= 14 ? 'gold' : cur >= 7 ? 'silver' : cur >= 1 ? 'bronze' : 'none')
+              const pillStyle =
+                tier === 'diamond'
+                  ? 'bg-cyan-50 dark:bg-cyan-950/50 border-cyan-300 dark:border-cyan-700 text-cyan-700 dark:text-cyan-300'
+                  : tier === 'gold'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                  : tier === 'silver'
+                  ? 'bg-slate-100 dark:bg-neutral-800 border-slate-300 dark:border-neutral-600 text-slate-700 dark:text-neutral-200'
+                  : tier === 'bronze'
+                  ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-400'
+                  : 'bg-slate-50 dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-neutral-400'
+
+              return (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={`h-8 px-2.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all hover:opacity-90 cursor-pointer ${pillStyle}`}
+                      title={`Chuỗi học tập: ${cur} ngày (${streak?.badge?.name || 'Chưa thắp lửa'})`}
+                    >
+                      <Flame className={`h-3.5 w-3.5 ${cur > 0 ? 'fill-current' : ''}`} />
+                      <span>{cur}</span>
+                      {freezes > 0 && (
+                        <span className="hidden sm:inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-current/25 text-sky-600 dark:text-sky-400">
+                          <Snowflake className="h-3 w-3" />
+                          {freezes}
+                        </span>
+                      )}
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="w-64 p-3 bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Flame className="h-4 w-4 text-orange-500" />
+                        <span className="text-xs font-bold">{cur} ngày giữ chuỗi</span>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300">
+                        {streak?.badge?.name || 'Chưa thắp lửa'}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
+                      {streak?.studied_today
+                        ? 'Hôm nay bạn đã hoàn thành mục tiêu giữ chuỗi!'
+                        : 'Làm 1 đề, nộp 1 bài tập hoặc hỏi MathBot AI hôm nay để +1 chuỗi.'}
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200/80 dark:border-neutral-800 flex items-center gap-1.5">
+                        <Snowflake className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+                        <div>
+                          <div className="text-[11px] font-bold">{freezes} lượt</div>
+                          <div className="text-[10px] text-slate-400">Đóng băng</div>
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200/80 dark:border-neutral-800 flex items-center gap-1.5">
+                        <Trophy className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        <div>
+                          <div className="text-[11px] font-bold">{longest} ngày</div>
+                          <div className="text-[10px] text-slate-400">Kỷ lục</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <DropdownMenuSeparator className="dark:bg-neutral-800" />
+                    <DropdownMenuItem asChild className="text-xs cursor-pointer justify-center font-semibold text-blue-600 dark:text-orange-400">
+                      <Link href="/statistics">Xem chi tiết thành tích</Link>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
+            })()}
+
+            {/* Notification Dropdown with Real-time WebSocket */}
+            <NotificationDropdown />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

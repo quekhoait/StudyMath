@@ -405,3 +405,300 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
             "mcq_questions": mcq_questions,
             "essay_questions": essay_questions
         }
+
+    def generate_geometry_spec(self, description: str) -> dict:
+        """
+        Phân tích mô tả hình học tiếng Việt bằng Gemini và trả về hình vẽ SVG (2D/3D)
+        kèm thông số fallback để hiển thị và import vào đề thi.
+        """
+        if not self.api_key:
+            raise Exception("Chưa cấu hình GEMINI_API_KEY trong hệ thống.")
+
+        shapes_2d = {"triangle_right", "triangle_acute", "circle_tangent", "trapezoid", "parallelogram", "oxy_parabola"}
+        shapes_3d = {"pyramid4", "tetrahedron", "prism3", "cuboid", "cylinder", "cone", "sphere"}
+
+        prompt = f"""Bạn là chuyên gia sư phạm Toán học và thiết kế hình vẽ SVG chuẩn mực cho đề thi Toán Việt Nam.
+Hãy phân tích mô tả hình học sau và trả về DUY NHẤT một JSON object hợp lệ (không bọc markdown ```json, không giải thích thêm) theo schema:
+{{
+  "dim": "2d" hoặc "3d",
+  "shape": một trong các mã dự phòng:
+    - 3d: "pyramid4", "tetrahedron", "prism3", "cuboid", "cylinder", "cone", "sphere"
+    - 2d: "triangle_right", "triangle_acute", "circle_tangent", "trapezoid", "parallelogram", "oxy_parabola"
+  "title": "Tên ngắn gọn của hình (tiếng Việt)",
+  "customLabels": ["A", "B", "C"] hoặc null,
+  "note": "Chú thích kích thước ngắn gọn nếu có (vd: a=4, h=5)" hoặc null,
+  "showHeight": true,
+  "svgInner": "Chuỗi các thẻ SVG con (<line>, <path>, <circle>, <ellipse>, <polygon>, <text>...) nằm trong khung viewBox='0 0 360 165'. Yêu cầu: vẽ chính xác theo mô tả của giáo viên, nét liền màu #1e293b stroke-width='1.8', nét khuất/đứt trong 3D dùng stroke-dasharray='5,4' màu #64748b, đường cao màu #e11d48 stroke-dasharray='4,3', ký hiệu góc vuông đầy đủ, nhãn đỉnh font-size='12' font-weight='bold' fill='#0f172a', căn giữa đẹp mắt trong vùng x:[40..320], y:[18..148]."
+}}
+
+Mô tả hình cần vẽ:
+\"\"\"{description.strip()}\"\"\""""
+
+        headers = {"Content-Type": "application/json"}
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": 2048,
+            },
+        }
+
+        last_error = ""
+        raw_text = ""
+        for m in self.models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
+            try:
+                res = requests.post(url, headers=headers, json=payload, timeout=30)
+                if res.status_code == 200:
+                    candidates = res.json().get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        if parts:
+                            raw_text = parts[0].get("text", "").strip()
+                            if raw_text:
+                                break
+                else:
+                    last_error = f"Mã {res.status_code}: {res.text[:200]}"
+            except Exception as e:
+                last_error = str(e)
+
+        if not raw_text:
+            raise Exception(f"Không thể gọi Gemini dựng hình: {last_error}")
+
+        clean_text = raw_text
+        if "```" in clean_text:
+            match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", clean_text)
+            if match:
+                clean_text = match.group(1).strip()
+
+        data = None
+        if json_repair:
+            try:
+                decoded = json_repair.loads(clean_text)
+                if isinstance(decoded, dict):
+                    data = decoded
+            except Exception:
+                pass
+        if not data:
+            try:
+                data = json.loads(clean_text, strict=False)
+            except Exception:
+                start_idx = clean_text.find('{')
+                end_idx = clean_text.rfind('}')
+                if start_idx != -1 and end_idx > start_idx:
+                    data = json.loads(clean_text[start_idx:end_idx + 1], strict=False)
+
+        if not isinstance(data, dict):
+            raise Exception("Phản hồi AI không phải JSON hợp lệ.")
+
+        dim = data.get("dim") if data.get("dim") in ("2d", "3d") else "3d"
+        shape = data.get("shape")
+        if dim == "2d" and shape not in shapes_2d:
+            shape = "triangle_right"
+        elif dim == "3d" and shape not in shapes_3d:
+            shape = "pyramid4"
+
+        labels = data.get("customLabels")
+        if not isinstance(labels, list):
+            labels = None
+        else:
+            labels = [str(x).strip() for x in labels if str(x).strip()][:8] or None
+
+        svg_inner = data.get("svgInner")
+        if isinstance(svg_inner, str) and svg_inner.strip():
+            # Loại bỏ thẻ/thuộc tính nguy hiểm (XSS) và bóc tách nếu AI bọc thẻ <svg>
+            svg_inner = re.sub(r"<script[\s\S]*?</script>", "", svg_inner, flags=re.IGNORECASE)
+            svg_inner = re.sub(r"\son\w+\s*=\s*(['\"]).*?\1", "", svg_inner, flags=re.IGNORECASE)
+            svg_inner = re.sub(r"javascript:", "", svg_inner, flags=re.IGNORECASE)
+            inner_match = re.search(r"<svg[^>]*>([\s\S]*?)</svg>", svg_inner, flags=re.IGNORECASE)
+            if inner_match:
+                svg_inner = inner_match.group(1).strip()
+        else:
+            svg_inner = None
+
+        return {
+            "dim": dim,
+            "shape": shape,
+            "title": str(data.get("title")).strip() if data.get("title") else None,
+            "customLabels": labels,
+            "note": str(data.get("note")).strip() if data.get("note") else None,
+            "showHeight": bool(data.get("showHeight", True)),
+            "svgInner": svg_inner,
+        }
+
+    def generate_3d_scene(self, description: str) -> dict:
+        """
+        Dựng mô hình hình học không gian 3D thực tế (đỉnh, mặt, cạnh, mặt cong, công thức)
+        từ mô tả tiếng Việt bằng Gemini AI.
+        """
+        if not self.api_key:
+            raise Exception("Chưa cấu hình GEMINI_API_KEY trong hệ thống.")
+
+        prompt = f"""Bạn là chuyên gia Hình học Không gian 3D và Đồ họa 3D toán học.
+Hãy phân tích mô tả hình không gian sau và trả về DUY NHẤT một JSON object hợp lệ (không bọc markdown ```json, không giải thích thêm) để render mô hình 3D tương tác thực tế (hệ trục Y hướng lên trên, X sang phải, Z hướng ra ngoài, tâm hình gần (0, 0, 0), kích thước nằm trong khoảng [-2.0 .. 2.0]):
+
+Schema bắt buộc:
+{{
+  "title": "Tên ngắn gọn của mô hình 3D (tiếng Việt)",
+  "description": "Mô tả ngắn gọn cấu trúc không gian của hình (1-2 câu tiếng Việt)",
+  "formulas": [
+    {{"label": "Tên công thức (vd: Thể tích)", "latex": "V = \\\\frac{{1}}{{3}} S_{{đáy}} \\\\cdot h"}}
+  ],
+  "vertices": [
+    {{"id": "S", "label": "S", "x": 0.0, "y": 1.6, "z": 0.0}}
+  ],
+  "faces": [
+    {{"vertices": ["A", "B", "C", "D"], "color": "#4f46e5", "opacity": 0.32}}
+  ],
+  "edges": [
+    {{"from": "S", "to": "A", "style": "solid" | "dashed" | "height" | "highlight"}}
+  ],
+  "curvedSurfaces": [
+    {{"type": "cylinder" | "cone" | "sphere", "radius": 1.1, "height": 2.2, "center": [0, 0, 0], "color": "#4f46e5"}}
+  ],
+  "annotations": [
+    {{"from": "S", "to": "O", "text": "h"}}
+  ]
+}}
+
+Quy tắc hình học quan trọng:
+1. Nếu là hình đa diện (chóp, tứ diện, lăng trụ, hình hộp, chóp cụt, bát diện, mặt cắt...): khai báo đầy đủ `vertices`, `faces` (để tô bóng 3D thực tế, thứ tự đỉnh tạo thành đa giác lồi), và `edges`. Đặt `curvedSurfaces: []`.
+2. Nếu là khối tròn xoay (hình trụ, hình nón, hình cầu, hoặc kết hợp trụ+nón): dùng `curvedSurfaces` kết hợp thêm `vertices`/`edges` cho trục, đường cao, bán kính, đường sinh.
+3. Nếu mô tả có mặt phẳng cắt (thiết diện) hoặc điểm trung điểm M, N: tạo thêm `vertices` và `faces` riêng màu `#f59e0b` (opacity 0.45) để làm nổi bật mặt cắt/điểm đặc biệt!
+4. Đường cao, trục vuông góc dùng `"style": "height"`. Đường nối phụ/đường khuất bên trong dùng `"style": "dashed"`.
+
+Mô tả hình không gian của người dùng:
+\"\"\"{description.strip()}\"\"\""""
+
+        headers = {"Content-Type": "application/json"}
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.15,
+                "maxOutputTokens": 4096,
+            },
+        }
+
+        last_error = ""
+        raw_text = ""
+        for m in self.models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
+            try:
+                res = requests.post(url, headers=headers, json=payload, timeout=35)
+                if res.status_code == 200:
+                    candidates = res.json().get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        if parts:
+                            raw_text = parts[0].get("text", "").strip()
+                            if raw_text:
+                                break
+                else:
+                    last_error = f"Mã {res.status_code}: {res.text[:200]}"
+            except Exception as e:
+                last_error = str(e)
+
+        if not raw_text:
+            raise Exception(f"Không thể gọi Gemini dựng mô hình 3D: {last_error}")
+
+        clean_text = raw_text
+        if "```" in clean_text:
+            match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", clean_text)
+            if match:
+                clean_text = match.group(1).strip()
+
+        data = None
+        if json_repair:
+            try:
+                decoded = json_repair.loads(clean_text)
+                if isinstance(decoded, dict):
+                    data = decoded
+            except Exception:
+                pass
+        if not data:
+            try:
+                data = json.loads(clean_text, strict=False)
+            except Exception:
+                start_idx = clean_text.find('{')
+                end_idx = clean_text.rfind('}')
+                if start_idx != -1 and end_idx > start_idx:
+                    data = json.loads(clean_text[start_idx:end_idx + 1], strict=False)
+
+        if not isinstance(data, dict):
+            raise Exception("Phản hồi AI không phải JSON hợp lệ.")
+
+        vertices = []
+        valid_ids = set()
+        for v in (data.get("vertices") or []):
+            if isinstance(v, dict) and v.get("id") is not None:
+                vid = str(v["id"]).strip()
+                if not vid:
+                    continue
+                valid_ids.add(vid)
+                vertices.append({
+                    "id": vid,
+                    "label": str(v.get("label") or vid).strip(),
+                    "x": float(v.get("x", 0.0)),
+                    "y": float(v.get("y", 0.0)),
+                    "z": float(v.get("z", 0.0)),
+                })
+
+        faces = []
+        for f in (data.get("faces") or []):
+            if isinstance(f, dict) and isinstance(f.get("vertices"), list):
+                f_verts = [str(x).strip() for x in f["vertices"] if str(x).strip() in valid_ids]
+                if len(f_verts) >= 3:
+                    faces.append({
+                        "vertices": f_verts,
+                        "color": str(f.get("color") or "#4f46e5"),
+                        "opacity": max(0.1, min(0.95, float(f.get("opacity", 0.32)))),
+                    })
+
+        edges = []
+        for e in (data.get("edges") or []):
+            if isinstance(e, dict):
+                fr = str(e.get("from", "")).strip()
+                to = str(e.get("to", "")).strip()
+                if fr in valid_ids and to in valid_ids and fr != to:
+                    style = e.get("style") if e.get("style") in ("solid", "dashed", "height", "highlight") else "solid"
+                    edges.append({"from": fr, "to": to, "style": style})
+
+        curved = []
+        for cs in (data.get("curvedSurfaces") or []):
+            if isinstance(cs, dict) and cs.get("type") in ("cylinder", "cone", "sphere"):
+                center = cs.get("center") if isinstance(cs.get("center"), list) and len(cs["center"]) == 3 else [0, 0, 0]
+                curved.append({
+                    "type": cs["type"],
+                    "radius": max(0.3, min(2.2, float(cs.get("radius", 1.1)))),
+                    "height": max(0.5, min(3.2, float(cs.get("height", 2.2)))),
+                    "center": [float(center[0]), float(center[1]), float(center[2])],
+                    "color": str(cs.get("color") or "#4f46e5"),
+                })
+
+        formulas = []
+        for fm in (data.get("formulas") or []):
+            if isinstance(fm, dict) and fm.get("latex"):
+                formulas.append({
+                    "label": str(fm.get("label") or "Công thức").strip(),
+                    "latex": str(fm["latex"]).strip(),
+                })
+
+        annotations = []
+        for an in (data.get("annotations") or []):
+            if isinstance(an, dict):
+                fr = str(an.get("from", "")).strip()
+                to = str(an.get("to", "")).strip()
+                txt = str(an.get("text", "")).strip()
+                if fr in valid_ids and to in valid_ids and txt:
+                    annotations.append({"from": fr, "to": to, "text": txt})
+
+        return {
+            "title": str(data.get("title") or "Mô hình 3D AI").strip(),
+            "description": str(data.get("description") or "").strip(),
+            "formulas": formulas,
+            "vertices": vertices,
+            "faces": faces,
+            "edges": edges,
+            "curvedSurfaces": curved,
+            "annotations": annotations,
+        }

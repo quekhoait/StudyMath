@@ -1,5 +1,7 @@
 from typing import List, Optional
+from collections import defaultdict
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload, selectinload
 from app.models.base_model import db
 from app.models.user_model import User, SchoolClass
 from app.models.assignment_model import Assignment, AssignmentTarget, Submission
@@ -9,14 +11,15 @@ from app.errors.error_code import ErrorCode
 
 
 def get_classes_for_user(current_user: User) -> List[dict]:
+    query = SchoolClass.query.options(joinedload(SchoolClass.teacher))
     if current_user.role == 'admin':
-        classes = SchoolClass.query.order_by(SchoolClass.grade.asc(), SchoolClass.name.asc()).all()
+        classes = query.order_by(SchoolClass.grade.asc(), SchoolClass.name.asc()).all()
     elif current_user.role == 'student':
         classes = current_user.classes
         return [c.to_dict(include_students=False) for c in classes]
     else:
         # Giáo viên chỉ xem lớp của mình
-        classes = SchoolClass.query.filter_by(teacher_id=current_user.id).order_by(SchoolClass.grade.asc(), SchoolClass.name.asc()).all()
+        classes = query.filter_by(teacher_id=current_user.id).order_by(SchoolClass.grade.asc(), SchoolClass.name.asc()).all()
 
     return [c.to_dict(include_students=True) for c in classes]
 
@@ -140,7 +143,7 @@ def get_class_assignments(class_id: int, current_user: User) -> List[dict]:
     Bao gồm:
     - Bài tập giao cho cả lớp (target_type = 'class')
     - Hoặc bài tập giao riêng cho các học sinh trong lớp này (target_type = 'student')
-    Đồng thời trả về danh sách học sinh kèm trạng thái nộp bài và điểm số.
+    Tối ưu hiệu năng: Batch load toàn bộ Assignments & Submissions không bị lỗi N+1 queries.
     """
     c = SchoolClass.query.get(class_id)
     if not c:
@@ -170,35 +173,49 @@ def get_class_assignments(class_id: int, current_user: User) -> List[dict]:
     if not all_assignment_ids:
         return []
 
-    assignments = Assignment.query.filter(Assignment.id.in_(all_assignment_ids)).order_by(Assignment.created_at.desc()).all()
+    assignments = (
+        Assignment.query
+        .options(
+            joinedload(Assignment.creator),
+            joinedload(Assignment.exam),
+            selectinload(Assignment.targets),
+            selectinload(Assignment.submissions),
+        )
+        .filter(Assignment.id.in_(all_assignment_ids))
+        .order_by(Assignment.created_at.desc())
+        .all()
+    )
+
+    # Batch load toàn bộ bài nộp của học sinh trong lớp cho các bài tập này trong 1 query duy nhất
+    subs_by_assignment = defaultdict(dict)
+    if class_student_ids:
+        all_subs = Submission.query.filter(
+            Submission.assignment_id.in_(all_assignment_ids),
+            Submission.student_id.in_(class_student_ids),
+        ).all()
+        for sub in all_subs:
+            subs_by_assignment[sub.assignment_id][sub.student_id] = sub
+
+    student_targets_by_assignment = defaultdict(set)
+    for t in student_targets:
+        student_targets_by_assignment[t.assignment_id].add(t.target_id)
 
     result = []
     for a in assignments:
         a_dict = a.to_dict()
-
         is_whole_class = a.id in class_assignment_ids
-        
-        assigned_students = []
+
         if is_whole_class:
             assigned_students = class_students
             target_description = "Toàn bộ lớp"
             assigned_student_names = [s.name for s in class_students]
         else:
-            # Giao riêng cho một số học sinh
-            assigned_ids_for_this_a = {t.target_id for t in student_targets if t.assignment_id == a.id}
+            assigned_ids_for_this_a = student_targets_by_assignment.get(a.id, set())
             assigned_students = [student_map[sid] for sid in assigned_ids_for_this_a if sid in student_map]
             assigned_student_names = [s.name for s in assigned_students]
             target_description = ", ".join(assigned_student_names) if assigned_student_names else "Học sinh chọn lọc"
 
-        student_ids_to_check = [s.id for s in assigned_students]
-        submissions = []
-        if student_ids_to_check:
-            submissions = Submission.query.filter(
-                Submission.assignment_id == a.id,
-                Submission.student_id.in_(student_ids_to_check)
-            ).all()
-        sub_map = {sub.student_id: sub for sub in submissions}
-
+        sub_map = subs_by_assignment.get(a.id, {})
         students_progress = []
         submitted_count = 0
 

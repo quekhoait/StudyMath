@@ -5,101 +5,61 @@ import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
 import {
   BookOpen,
   Award,
   CheckCircle2,
   Clock,
   ArrowRight,
-  Sparkles,
   TrendingUp,
   BrainCircuit,
   FileText,
+  Loader2,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { apiClient } from '@/lib/api/client'
+import { StreakBadgeCard } from '@/components/student/StreakBadgeCard'
 
 export default function StudentDashboardPage() {
   const { user } = useAuthStore()
   const [stats, setStats] = useState<any>({
     summary: {
-      total_exams_done: 8,
-      total_questions: 160,
-      correct_questions: 132,
-      average_score: 8.25,
-      accuracy_rate: 82.5,
+      total_exams_done: 0,
+      total_questions: 0,
+      correct_questions: 0,
+      average_score: 0.0,
+      accuracy_rate: 0.0,
     },
-    weekly_scores: [
-      { date: 'Thứ 2', score: 7.5 },
-      { date: 'Thứ 3', score: 8.0 },
-      { date: 'Thứ 4', score: 8.5 },
-      { date: 'Thứ 5', score: 7.8 },
-      { date: 'Thứ 6', score: 9.0 },
-      { date: 'Thứ 7', score: 8.5 },
-      { date: 'CN', score: 8.8 },
-    ],
+    weekly_scores: [],
   })
 
-  const [assignments, setAssignments] = useState<any[]>([
-    {
-      id: 1,
-      title: 'Bài tập tuần 12: Đa thức và phân tích đa thức',
-      due_at: '2026-11-10 23:59',
-      allow_late: true,
-      creator: { name: 'Thầy Hoàng Tuấn' },
-      my_submission_status: null,
-    },
-    {
-      id: 2,
-      title: 'Kiểm tra 15 phút: Tam giác đồng dạng và định lý Thalès',
-      due_at: '2026-11-08 20:00',
-      allow_late: false,
-      creator: { name: 'Cô Mai Lan' },
-      my_submission_status: 'submitted',
-    },
-  ])
-
-  const [suggestedExams, setSuggestedExams] = useState<any[]>([
-    {
-      id: 1,
-      title: 'Luyện đề khảo sát Toán 8 học kỳ I - Đề số 03',
-      grade: 8,
-      duration_minutes: 60,
-      total_score: 10,
-      difficulty: 'medium',
-      questions_count: 25,
-    },
-    {
-      id: 2,
-      title: 'Bộ câu hỏi vận dụng cao: Bất đẳng thức & Cực trị đại số',
-      grade: 9,
-      duration_minutes: 45,
-      total_score: 10,
-      difficulty: 'hard',
-      questions_count: 15,
-    },
-  ])
+  const [assignments, setAssignments] = useState<any[]>([])
+  const [suggestedExams, setSuggestedExams] = useState<any[]>([])
+  const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    // Gọi API lấy dữ liệu thực tế
-    apiClient.get('/statistics/my').then((res) => {
-      if (res.data?.data) {
-        setStats(res.data.data)
+    setIsLoading(true)
+    Promise.allSettled([
+      apiClient.get('/statistics/my'),
+      apiClient.get('/assignments'),
+      apiClient.get('/exams?scope=public&per_page=4'),
+    ]).then(([statsRes, assignRes, examsRes]) => {
+      if (statsRes.status === 'fulfilled' && statsRes.value.data?.data) {
+        setStats(statsRes.value.data.data)
       }
-    }).catch(() => {})
-
-    apiClient.get('/assignments').then((res) => {
-      if (res.data?.data?.length > 0) {
-        setAssignments(res.data.data)
+      if (assignRes.status === 'fulfilled') {
+        const aData = assignRes.value.data?.data
+        const aList = Array.isArray(aData) ? aData : (aData?.items || [])
+        setAssignments(aList)
       }
-    }).catch(() => {})
-
-    apiClient.get('/exams?per_page=4').then((res) => {
-      if (res.data?.data?.length > 0) {
-        setSuggestedExams(res.data.data)
+      if (examsRes.status === 'fulfilled') {
+        const eData = examsRes.value.data?.data
+        const eList = Array.isArray(eData) ? eData : (eData?.items || [])
+        setSuggestedExams(eList)
       }
-    }).catch(() => {})
+    }).finally(() => {
+      setIsLoading(false)
+    })
   }, [])
 
   return (
@@ -114,7 +74,7 @@ export default function StudentDashboardPage() {
             Chào {user?.name || 'bạn học sinh'}, hôm nay bạn muốn học gì?
           </h1>
           <p className="text-blue-100 dark:text-neutral-400 text-xs sm:text-sm">
-            Mỗi ngày luyện tập một đề Toán sẽ giúp bạn tự tin đạt điểm 9+ trong các kỳ thi sắp tới!
+            {stats.ai_advice || 'Mỗi ngày luyện tập một đề Toán sẽ giúp bạn tự tin đạt điểm 9+ trong các kỳ thi sắp tới!'}
           </p>
           <div className="pt-2 flex flex-wrap gap-3">
             <Link href="/exams">
@@ -130,6 +90,9 @@ export default function StudentDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Streak & Huy hiệu Ngọn lửa */}
+      <StreakBadgeCard streak={stats.streak} />
 
       {/* Stats Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -152,7 +115,7 @@ export default function StudentDashboardPage() {
           <CardContent className="p-4 sm:p-5 flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Điểm trung bình</span>
-              <div className="text-2xl font-bold text-blue-600 dark:text-orange-500">{stats.summary?.average_score || '0.0'}</div>
+              <div className="text-2xl font-bold text-blue-600 dark:text-orange-500">{stats.summary?.average_score !== undefined ? stats.summary.average_score : '0.0'}</div>
               <span className="text-[11px] text-slate-400 dark:text-neutral-500">Thang điểm 10</span>
             </div>
             <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -208,8 +171,15 @@ export default function StudentDashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {assignments.length === 0 ? (
-              <p className="text-xs text-slate-400 dark:text-neutral-500 text-center py-6">Hiện chưa có bài tập nào được giao.</p>
+            {isLoading ? (
+              <div className="flex items-center justify-center py-8 text-slate-400 text-xs">
+                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Đang tải bài tập...
+              </div>
+            ) : assignments.length === 0 ? (
+              <div className="text-center py-8 space-y-2">
+                <FileText className="h-8 w-8 mx-auto text-slate-300 dark:text-neutral-600" />
+                <p className="text-xs text-slate-400 dark:text-neutral-500">Hiện chưa có bài tập nào được giao.</p>
+              </div>
             ) : (
               assignments.map((item) => (
                 <div key={item.id} className="p-3.5 rounded-xl border border-slate-100 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-800/60 flex items-center justify-between gap-3">
@@ -217,9 +187,11 @@ export default function StudentDashboardPage() {
                     <h4 className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{item.title}</h4>
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-neutral-400">
                       <span>Người giao: {item.creator?.name || 'Giáo viên'}</span>
-                      <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                        <Clock className="h-3 w-3" /> Hạn: {item.due_at}
-                      </span>
+                      {item.due_at && (
+                        <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                          <Clock className="h-3 w-3" /> Hạn: {item.due_at}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -244,33 +216,48 @@ export default function StudentDashboardPage() {
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-base font-bold text-slate-900 dark:text-neutral-50">Đề thi đề xuất</CardTitle>
-              <CardDescription className="text-xs text-slate-500 dark:text-neutral-400">Phù hợp với lộ trình học tập của bạn</CardDescription>
+              <CardDescription className="text-xs text-slate-500 dark:text-neutral-400">Các đề thi công khai mới nhất trong hệ thống</CardDescription>
             </div>
             <Link href="/exams">
               <Button variant="ghost" size="sm" className="text-xs text-blue-600 dark:text-orange-400 hover:text-blue-700 dark:hover:text-orange-300">Tất cả đề</Button>
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {suggestedExams.map((exam) => (
-              <div key={exam.id} className="p-3.5 rounded-xl border border-slate-100 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-800/60 flex items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary" className="text-[10px] dark:bg-neutral-700 dark:text-neutral-200">Lớp {exam.grade}</Badge>
-                    <span className="text-[11px] text-slate-400 dark:text-neutral-400">Thời gian: {exam.duration_minutes} phút</span>
-                  </div>
-                  <h4 className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{exam.title}</h4>
-                </div>
-                <Link href={`/practice/${exam.id}`}>
-                  <Button size="sm" variant="outline" className="h-8 text-xs text-blue-600 dark:text-orange-400 hover:bg-blue-50 dark:hover:bg-neutral-800 border-blue-200 dark:border-neutral-700">
-                    Bắt đầu
-                  </Button>
-                </Link>
+            {isLoading ? (
+              <div className="flex items-center justify-center py-8 text-slate-400 text-xs">
+                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Đang tải đề thi...
               </div>
-            ))}
+            ) : suggestedExams.length === 0 ? (
+              <div className="text-center py-8 space-y-2">
+                <BookOpen className="h-8 w-8 mx-auto text-slate-300 dark:text-neutral-600" />
+                <p className="text-xs text-slate-400 dark:text-neutral-500">
+                  Hiện chưa có đề thi công khai nào trong ngân hàng đề.
+                </p>
+              </div>
+            ) : (
+              suggestedExams.map((exam) => (
+                <div key={exam.id} className="p-3.5 rounded-xl border border-slate-100 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-800/60 flex items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="secondary" className="text-[10px] dark:bg-neutral-700 dark:text-neutral-200">Lớp {exam.grade || 9}</Badge>
+                      <span className="text-[11px] text-slate-400 dark:text-neutral-400">Thời gian: {exam.duration_minutes || 45} phút</span>
+                      {exam.questions_count !== undefined && exam.questions_count > 0 && (
+                        <span className="text-[11px] text-slate-400 dark:text-neutral-400">· {exam.questions_count} câu</span>
+                      )}
+                    </div>
+                    <h4 className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{exam.title}</h4>
+                  </div>
+                  <Link href={`/practice/${exam.id}`}>
+                    <Button size="sm" variant="outline" className="h-8 text-xs text-blue-600 dark:text-orange-400 hover:bg-blue-50 dark:hover:bg-neutral-800 border-blue-200 dark:border-neutral-700">
+                      Bắt đầu
+                    </Button>
+                  </Link>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </div>
     </div>
   )
 }
-

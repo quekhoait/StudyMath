@@ -73,7 +73,8 @@ class RegisterRequestDto(Schema):
     email = fields.Email(required=True)
     password = fields.String(required=True, validate=validate.Length(min=6))
     password_confirmation = fields.String(required=False)
-    role = fields.String(load_default='student', validate=validate.OneOf(['student', 'teacher', 'admin']))
+    # Bảo mật phân quyền: Không cho phép tự đăng ký vai trò 'admin' từ API công khai
+    role = fields.String(load_default='student', validate=validate.OneOf(['student', 'teacher']))
     otp = fields.String(required=False)
 
     @post_load
@@ -165,7 +166,8 @@ class GoogleAuthRequestDto(Schema):
         unknown = EXCLUDE
 
     credential = fields.String(required=True)
-    role = fields.String(required=False, validate=validate.OneOf(['student', 'teacher', 'admin']))
+    # Bảo mật phân quyền: Không cho phép tự gán vai trò 'admin' qua Google OAuth
+    role = fields.String(required=False, validate=validate.OneOf(['student', 'teacher']))
 
     @post_load
     def make_dto(self, data, **kwargs):

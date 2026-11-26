@@ -1,11 +1,15 @@
+from typing import Optional
 from app.models.base_model import db
 from app.models.question_model import Question, QuestionOption
+from app.models.exam_model import Exam, ExamQuestion
+from app.models.assignment_model import Submission
+from app.models.user_model import User
 from app.repositories import question_repo
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
 
-def get_questions(params: dict) -> dict:
+def get_questions(params: dict, current_user: Optional[User] = None) -> dict:
     grade = params.get('grade')
     topic_id = params.get('topic_id')
     difficulty = params.get('difficulty')
@@ -22,8 +26,9 @@ def get_questions(params: dict) -> dict:
         per_page=per_page
     )
 
+    include_correct = bool(current_user and current_user.role in ('admin', 'teacher'))
     return {
-        'items': [q.to_dict() for q in items],
+        'items': [q.to_dict(include_correct=include_correct) for q in items],
         'total': total,
         'page': page,
         'per_page': per_page
@@ -58,17 +63,62 @@ def create_question(data: dict, user_id: int) -> dict:
     return q.to_dict()
 
 
-def delete_question(question_id: int) -> bool:
+def delete_question(question_id: int, current_user: Optional[User] = None) -> bool:
+    q = question_repo.get_by_id(question_id)
+    if not q:
+        raise AppException(ErrorCode.QUESTION_NOT_FOUND)
+
+    if current_user and current_user.role != 'admin' and q.created_by != current_user.id:
+        raise AppException("Bạn không có quyền xóa câu hỏi của giáo viên/quản trị viên khác.", status_code=403)
+
     success = question_repo.delete_by_id(question_id)
     if not success:
         raise AppException(ErrorCode.QUESTION_NOT_FOUND)
     return True
 
 
-def get_question_solution(question_id: int) -> dict:
-    q = Question.query.get(question_id)
+def get_question_solution(question_id: int, current_user: Optional[User] = None, exam_id: Optional[int] = None) -> dict:
+    q = question_repo.get_by_id(question_id)
     if not q:
         raise AppException(ErrorCode.QUESTION_NOT_FOUND)
+
+    if not current_user:
+        raise AppException("Yêu cầu đăng nhập để xem lời giải.", status_code=401)
+
+    # Kiểm tra quyền xem đáp án của học sinh dựa theo chế độ hiển thị của đề thi (chống gian lận)
+    if current_user.role == 'student':
+        eq_query = ExamQuestion.query.join(Exam, ExamQuestion.exam_id == Exam.id).filter(
+            ExamQuestion.question_id == question_id,
+            Exam.deleted_at.is_(None)
+        )
+        if exam_id:
+            eq_query = eq_query.filter(ExamQuestion.exam_id == int(exam_id))
+
+        linked_eqs = eq_query.all()
+        can_view = False
+        for eq in linked_eqs:
+            exam = eq.exam
+            if not exam:
+                continue
+            mode = exam.show_solution_mode or 'after_submit'
+            if mode == 'during':
+                can_view = True
+                break
+            elif mode == 'after_submit':
+                has_submitted = Submission.query.filter(
+                    Submission.exam_id == exam.id,
+                    Submission.student_id == current_user.id,
+                    Submission.status.in_(['submitted', 'graded'])
+                ).first()
+                if has_submitted:
+                    can_view = True
+                    break
+
+        if not can_view:
+            raise AppException(
+                "Đáp án và lời giải chỉ được hiển thị sau khi nộp bài hoặc theo cấu hình của giáo viên.",
+                status_code=403
+            )
 
     correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
     return {
@@ -78,5 +128,6 @@ def get_question_solution(question_id: int) -> dict:
         'solution': q.solution,
         'correct_answer': correct_opt,
     }
+
 
 

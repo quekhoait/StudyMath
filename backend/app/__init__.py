@@ -21,7 +21,7 @@ class PrefixMiddleware:
             known_prefixes = (
                 '/auth', '/exams', '/questions', '/assignments',
                 '/statistics', '/ai', '/users', '/classes',
-                '/upload', '/grades', '/subjects'
+                '/upload', '/grades', '/subjects', '/notifications'
             )
             for prefix in known_prefixes:
                 if path_info.startswith(prefix):
@@ -80,8 +80,6 @@ def create_app(config_class=Config):
         "http://localhost:3001",
         "http://127.0.0.1:3000",
         "http://127.0.0.1:3001",
-        r"^https:\/\/.*\.vercel\.app$",
-        r"^https:\/\/.*\.onrender\.com$",
     ]
 
     custom_origins = os.getenv("CORS_ORIGINS") or app.config.get("CORS_ORIGINS", "")
@@ -91,12 +89,23 @@ def create_app(config_class=Config):
             if orig and orig not in allowed_origins:
                 allowed_origins.append(orig)
 
-    # Khởi tạo CORS cho phép Frontend truy cập toàn diện mọi route
+    def _is_origin_allowed(origin: str) -> bool:
+        if not origin:
+            return False
+        if origin in allowed_origins or "*" in allowed_origins:
+            return True
+        if re.match(r"^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$", origin):
+            return True
+        if re.match(r"^https:\/\/study-math[a-z0-9-]*\.vercel\.app$", origin):
+            return True
+        return False
+
+    # Khởi tạo CORS cho phép Frontend được cấp phép truy cập
     CORS(
         app,
         resources={
             r"/*": {
-                "origins": allowed_origins,
+                "origins": allowed_origins + [r"^https:\/\/study-math[a-z0-9-]*\.vercel\.app$"],
                 "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                 "allow_headers": ["Content-Type", "Authorization", "X-Requested-With", "Accept"],
                 "expose_headers": ["Content-Type", "Authorization"],
@@ -108,38 +117,35 @@ def create_app(config_class=Config):
 
     @app.before_request
     def handle_preflight():
-        """Xử lý triệt để mọi OPTIONS preflight request cho CORS"""
+        """Xử lý OPTIONS preflight request với kiểm tra Origin chặt chẽ"""
         if request.method == "OPTIONS":
             response = make_response()
             response.status_code = 204
             origin = request.headers.get("Origin")
-            if origin:
-                response.headers["Access-Control-Allow-Origin"] = origin
-                response.headers["Access-Control-Allow-Credentials"] = "true"
-                response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-                response.headers["Access-Control-Allow-Headers"] = request.headers.get(
-                    "Access-Control-Request-Headers", "Content-Type, Authorization, X-Requested-With, Accept"
-                )
-                response.headers["Access-Control-Max-Age"] = "86400"
-            return response
-
-    @app.after_request
-    def add_cors_headers(response):
-        """Bổ sung header CORS vào mọi response (kể cả response lỗi 4xx, 5xx)"""
-        origin = request.headers.get("Origin")
-        if origin:
-            is_allowed = (
-                origin in allowed_origins
-                or bool(re.match(r"^https:\/\/.*\.vercel\.app$", origin))
-                or bool(re.match(r"^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$", origin))
-                or bool(re.match(r"^https:\/\/.*\.onrender\.com$", origin))
-                or "*" in allowed_origins
-            )
-            if is_allowed:
+            if origin and _is_origin_allowed(origin):
                 response.headers["Access-Control-Allow-Origin"] = origin
                 response.headers["Access-Control-Allow-Credentials"] = "true"
                 response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
                 response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With, Accept"
+                response.headers["Access-Control-Max-Age"] = "86400"
+                response.headers["Vary"] = "Origin"
+            return response
+
+    @app.after_request
+    def add_cors_and_security_headers(response):
+        """Bổ sung header CORS hợp lệ và Security Headers vào mọi response"""
+        origin = request.headers.get("Origin")
+        if origin and _is_origin_allowed(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With, Accept"
+            response.headers["Vary"] = "Origin"
+
+        # Bảo mật HTTP Headers chống MIME-sniffing & Clickjacking
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
     # Tự động tạo MySQL database nếu cần
@@ -148,6 +154,10 @@ def create_app(config_class=Config):
     # Khởi tạo Database & JWT
     db.init_app(app)
     jwt = JWTManager(app)
+
+    # Khởi tạo WebSocket Socket Manager (flask-sock)
+    from app.utils.socket_manager import sock
+    sock.init_app(app)
 
     @jwt.unauthorized_loader
     def unauthorized_response(callback):
@@ -193,6 +203,30 @@ def create_app(config_class=Config):
                     with db.engine.connect() as conn:
                         conn.execute(text("ALTER TABLE questions ADD COLUMN solution_image_url TEXT NULL"))
                         conn.commit()
+                if 'images_json' not in q_cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE questions ADD COLUMN images_json TEXT NULL"))
+                        conn.commit()
+            if 'question_options' in tables:
+                opt_cols = {c['name'] for c in inspector.get_columns('question_options')}
+                if 'image_url' not in opt_cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE question_options ADD COLUMN image_url TEXT NULL"))
+                        conn.commit()
+            if 'users' in tables:
+                u_cols = {c['name'] for c in inspector.get_columns('users')}
+                user_alters = [
+                    ("current_streak", "ALTER TABLE users ADD COLUMN current_streak INTEGER DEFAULT 0"),
+                    ("longest_streak", "ALTER TABLE users ADD COLUMN longest_streak INTEGER DEFAULT 0"),
+                    ("last_study_date", "ALTER TABLE users ADD COLUMN last_study_date DATE NULL"),
+                    ("streak_freezes", "ALTER TABLE users ADD COLUMN streak_freezes INTEGER DEFAULT 0"),
+                    ("last_freeze_used_date", "ALTER TABLE users ADD COLUMN last_freeze_used_date DATE NULL"),
+                ]
+                for col_name, sql in user_alters:
+                    if col_name not in u_cols:
+                        with db.engine.connect() as conn:
+                            conn.execute(text(sql))
+                            conn.commit()
             if 'exams' in tables:
                 e_cols = {c['name'] for c in inspector.get_columns('exams')}
                 if 'pdf_url' not in e_cols:
@@ -203,6 +237,32 @@ def create_app(config_class=Config):
                     with db.engine.connect() as conn:
                         conn.execute(text("ALTER TABLE exams ADD COLUMN show_solution_mode VARCHAR(50) DEFAULT 'after_submit'"))
                         conn.commit()
+
+            # Tự động bổ sung các Index tối ưu hiệu năng cho CSDL hiện hữu
+            perf_indexes = [
+                ("exams", "idx_exams_creator_status", "CREATE INDEX idx_exams_creator_status ON exams (created_by, status, is_public)"),
+                ("exam_questions", "idx_eq_exam_id", "CREATE INDEX idx_eq_exam_id ON exam_questions (exam_id)"),
+                ("exam_shares", "idx_es_exam_id", "CREATE INDEX idx_es_exam_id ON exam_shares (exam_id)"),
+                ("assignments", "idx_assign_creator", "CREATE INDEX idx_assign_creator ON assignments (created_by)"),
+                ("assignment_targets", "idx_at_assignment_id", "CREATE INDEX idx_at_assignment_id ON assignment_targets (assignment_id)"),
+                ("assignment_targets", "idx_at_target_lookup", "CREATE INDEX idx_at_target_lookup ON assignment_targets (target_type, target_id)"),
+                ("submissions", "idx_sub_assign_status", "CREATE INDEX idx_sub_assign_status ON submissions (assignment_id, status)"),
+                ("submissions", "idx_sub_exam_student", "CREATE INDEX idx_sub_exam_student ON submissions (exam_id, student_id)"),
+                ("submissions", "idx_sub_student_status", "CREATE INDEX idx_sub_student_status ON submissions (student_id, status)"),
+                ("submission_answers", "idx_sa_sub_question", "CREATE INDEX idx_sa_sub_question ON submission_answers (submission_id, question_id)"),
+                ("question_options", "idx_qo_question_id", "CREATE INDEX idx_qo_question_id ON question_options (question_id)"),
+                ("classes", "idx_classes_teacher_id", "CREATE INDEX idx_classes_teacher_id ON classes (teacher_id)"),
+            ]
+            for tbl, idx_name, ddl in perf_indexes:
+                if tbl in tables:
+                    existing_idx = {ix['name'] for ix in inspector.get_indexes(tbl)}
+                    if idx_name not in existing_idx:
+                        try:
+                            with db.engine.connect() as conn:
+                                conn.execute(text(ddl))
+                                conn.commit()
+                        except Exception:
+                            pass
         except Exception as e:
             print(f"[*] auto_migrate warning: {e}")
 

@@ -1,9 +1,9 @@
-from marshmallow import Schema, fields, EXCLUDE
+from marshmallow import Schema, fields, validate, EXCLUDE
 
 
 class PaginationQueryDto(Schema):
-    page = fields.Integer(load_default=1)
-    per_page = fields.Integer(load_default=10)
+    page = fields.Integer(load_default=1, validate=validate.Range(min=1))
+    per_page = fields.Integer(load_default=10, validate=validate.Range(min=1, max=100))
     grade = fields.Integer(required=False)
     type = fields.String(required=False)
     difficulty = fields.String(required=False)
@@ -13,4 +13,5 @@ class PaginationQueryDto(Schema):
 
     class Meta:
         unknown = EXCLUDE
+
 

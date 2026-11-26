@@ -1,23 +1,47 @@
 import base64
+import ipaddress
+import socket
+from urllib.parse import urlparse
 from flask import Blueprint, request
-from flask_jwt_extended import get_jwt_identity
-from app.repositories import user_repo
 from app.services import ai_service, cloudinary_service
 from app.services.gemini_service import GeminiService
-from app.utils.auth_helpers import role_required
+from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.json import NewPackage, StatusResponse
 
 ai_api = Blueprint('ai_api', __name__, url_prefix='/api/ai')
+MAX_PDF_BYTES = 25 * 1024 * 1024  # 25MB
 
 
 def _get_current_user_api_key():
-    raw_id = get_jwt_identity()
-    if not raw_id:
-        return None
-    user = user_repo.find_by_id(int(raw_id))
+    user = get_current_user()
     if user and user.gemini_api_key and user.gemini_api_key.strip():
         return user.gemini_api_key.strip()
     return None
+
+
+def _is_safe_external_pdf_url(url: str) -> bool:
+    """Chống lỗ hổng SSRF: Chỉ cho phép tải PDF qua HTTPS từ địa chỉ IP public hợp lệ."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme != 'https' or not parsed.hostname:
+            return False
+        hostname = parsed.hostname.lower()
+        if hostname in ('localhost', '127.0.0.1', '0.0.0.0', '::1'):
+            return False
+        addr_infos = socket.getaddrinfo(hostname, 443)
+        for info in addr_infos:
+            ip_obj = ipaddress.ip_address(info[4][0])
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+            ):
+                return False
+        return True
+    except Exception:
+        return False
 
 
 @ai_api.route('/chat', methods=['POST'])
@@ -50,12 +74,21 @@ def ai_chat():
     try:
         gemini = GeminiService(api_key=api_key)
         reply = gemini.tutor_math(message, mode=mode, history=history)
+        streak_data = None
+        try:
+            user = get_current_user()
+            if user:
+                from app.services import streak_service
+                streak_data = streak_service.record_study_activity(user.id, activity_type='ai_chat')
+        except Exception:
+            pass
         return NewPackage(
             status=StatusResponse.SUCCESS,
             message='Gia sư AI phản hồi thành công.',
             data={
                 'role': 'assistant',
-                'content': reply
+                'content': reply,
+                'streak': streak_data,
             },
             status_code=200
         )
@@ -81,13 +114,12 @@ def extract_questions():
             status_code=400
         )
 
-    raw_id = get_jwt_identity()
-    user_id = int(raw_id)
+    user = get_current_user()
     data = request.get_json() or {}
     query = data.get('query', '').strip()
     grade = data.get('grade', 9)
 
-    result = ai_service.extract_questions_with_ai(query, int(grade), user_id, api_key=api_key)
+    result = ai_service.extract_questions_with_ai(query, int(grade), user.id, api_key=api_key)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message=f'Trợ lý AI đã trích xuất thành công {result["count"]} câu hỏi!',
@@ -126,7 +158,13 @@ def scan_pdf_exam():
                 message='Vui lòng chọn file PDF hợp lệ.',
                 status_code=400
             )
-        file_bytes = file.read()
+        file_bytes = file.read(MAX_PDF_BYTES + 1)
+        if len(file_bytes) > MAX_PDF_BYTES:
+            return NewPackage(
+                status=StatusResponse.ERROR,
+                message='Dung lượng file PDF không được vượt quá 25MB.',
+                status_code=400
+            )
         pdf_base64 = base64.b64encode(file_bytes).decode('utf-8')
         raw_file = file
     else:
@@ -134,17 +172,29 @@ def scan_pdf_exam():
         pdf_base64 = body.get('pdf_base64') or body.get('pdf_data')
         existing_pdf_url = body.get('pdf_url')
         if existing_pdf_url and str(existing_pdf_url).startswith('http'):
+            if not _is_safe_external_pdf_url(str(existing_pdf_url)):
+                return NewPackage(
+                    status=StatusResponse.ERROR,
+                    message='Liên kết file PDF không hợp lệ hoặc không an toàn (chỉ hỗ trợ HTTPS công khai).',
+                    status_code=400
+                )
             pdf_url = existing_pdf_url
             if not pdf_base64:
                 try:
                     import urllib.request
-                    with urllib.request.urlopen(existing_pdf_url, timeout=30) as url_resp:
-                        url_bytes = url_resp.read()
+                    with urllib.request.urlopen(existing_pdf_url, timeout=20) as url_resp:
+                        url_bytes = url_resp.read(MAX_PDF_BYTES + 1)
+                        if len(url_bytes) > MAX_PDF_BYTES:
+                            return NewPackage(
+                                status=StatusResponse.ERROR,
+                                message='Dung lượng file PDF từ liên kết vượt quá giới hạn 25MB.',
+                                status_code=400
+                            )
                         pdf_base64 = base64.b64encode(url_bytes).decode('utf-8')
-                except Exception as dl_err:
+                except Exception:
                     return NewPackage(
                         status=StatusResponse.ERROR,
-                        message=f'Không thể tải dữ liệu file PDF từ liên kết: {str(dl_err)}',
+                        message='Không thể tải dữ liệu file PDF từ liên kết được cung cấp.',
                         status_code=400
                     )
 
@@ -248,5 +298,91 @@ def format_math():
         return NewPackage(
             status=StatusResponse.ERROR,
             message=f'Lỗi khi chuẩn hóa công thức: {str(e)}',
+            status_code=500
+        )
+
+
+@ai_api.route('/generate-geometry', methods=['POST'])
+@role_required('admin', 'teacher', 'student')
+def generate_geometry():
+    """
+    Phân tích mô tả hình học tiếng Việt bằng Gemini API để trả về cấu hình hình vẽ 2D/3D.
+    """
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key để sử dụng tính năng vẽ hình AI.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
+    data = request.get_json(silent=True) or {}
+    description = (data.get('description') or '').strip()
+    if not description:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Vui lòng nhập mô tả hình cần vẽ.',
+            status_code=400
+        )
+
+    try:
+        gemini = GeminiService(api_key=api_key)
+        spec = gemini.generate_geometry_spec(description)
+        return NewPackage(
+            status=StatusResponse.SUCCESS,
+            message='Đã phân tích mô tả hình học thành công.',
+            data=spec,
+            status_code=200
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message=f'Lỗi khi phân tích hình học bằng AI: {str(e)}',
+            status_code=500
+        )
+
+
+@ai_api.route('/generate-3d-scene', methods=['POST'])
+@role_required('admin', 'teacher', 'student')
+def generate_3d_scene():
+    """
+    Tạo mô hình hình học không gian 3D tương tác thực tế từ mô tả bằng Gemini AI.
+    """
+    api_key = _get_current_user_api_key()
+    if not api_key:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong Hồ sơ để dùng tính năng AI tạo hình 3D.',
+            data={'requires_api_key': True},
+            status_code=400
+        )
+
+    data = request.get_json(silent=True) or {}
+    description = (data.get('description') or '').strip()
+    if not description:
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message='Vui lòng nhập mô tả hình không gian 3D cần dựng.',
+            status_code=400
+        )
+
+    try:
+        gemini = GeminiService(api_key=api_key)
+        scene = gemini.generate_3d_scene(description)
+        return NewPackage(
+            status=StatusResponse.SUCCESS,
+            message='Đã dựng mô hình không gian 3D thành công!',
+            data=scene,
+            status_code=200
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return NewPackage(
+            status=StatusResponse.ERROR,
+            message=f'Lỗi khi dựng mô hình 3D bằng AI: {str(e)}',
             status_code=500
         )

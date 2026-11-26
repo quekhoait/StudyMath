@@ -18,63 +18,6 @@ export default function ExamsPage() {
   const [exams, setExams] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(false)
 
-  const defaultMockExams = [
-    {
-      id: 1,
-      title: 'Đề kiểm tra giữa học kỳ 1 môn Toán 6 - Mã đề 101',
-      grade: 6,
-      duration_minutes: 60,
-      total_score: 10,
-      difficulty: 'medium',
-      questions_count: 20,
-    },
-    {
-      id: 2,
-      title: 'Chuyên đề số học: Số nguyên tố và hợp số - Toán 6',
-      grade: 6,
-      duration_minutes: 45,
-      total_score: 10,
-      difficulty: 'easy',
-      questions_count: 15,
-    },
-    {
-      id: 3,
-      title: 'Kiểm tra 1 tiết: Số hữu tỉ và số thực - Toán 7',
-      grade: 7,
-      duration_minutes: 45,
-      total_score: 10,
-      difficulty: 'medium',
-      questions_count: 20,
-    },
-    {
-      id: 4,
-      title: 'Đề thi cuối học kỳ 1 môn Toán 8 - Đề số 02',
-      grade: 8,
-      duration_minutes: 90,
-      total_score: 10,
-      difficulty: 'hard',
-      questions_count: 25,
-    },
-    {
-      id: 5,
-      title: 'Khảo sát chất lượng vào lớp 10 môn Toán - Đề chuẩn cấu trúc Sở GD&ĐT',
-      grade: 9,
-      duration_minutes: 120,
-      total_score: 10,
-      difficulty: 'very_hard',
-      questions_count: 30,
-    },
-    {
-      id: 6,
-      title: 'Chuyên đề ôn thi vào 10: Rút gọn biểu thức chứa căn bậc hai',
-      grade: 9,
-      duration_minutes: 60,
-      total_score: 10,
-      difficulty: 'medium',
-      questions_count: 20,
-    },
-  ]
-
   const fetchExams = async () => {
     try {
       setIsLoading(true)
@@ -85,13 +28,9 @@ export default function ExamsPage() {
 
       const res = await apiClient.get('/exams', { params })
       const items = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
-      if (items.length > 0) {
-        setExams(items)
-      } else {
-        setExams(defaultMockExams)
-      }
+      setExams(items)
     } catch {
-      setExams(defaultMockExams)
+      setExams([])
     } finally {
       setIsLoading(false)
     }
@@ -172,60 +111,70 @@ export default function ExamsPage() {
       </div>
 
       {/* Exams Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredExams.map((exam) => (
-          <Card key={exam.id} className="border-slate-200 dark:border-neutral-800 hover:border-blue-400 dark:hover:border-orange-500/50 hover:shadow-md transition-all rounded-2xl flex flex-col justify-between overflow-hidden bg-white dark:bg-neutral-900">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between mb-2">
-                <Badge variant="secondary" className="text-[11px] font-bold dark:bg-neutral-800 dark:text-neutral-200">Toán {exam.grade || 9}</Badge>
-                <div className="flex items-center gap-1.5">
-                  <Badge className="bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 text-[10px] gap-1">
-                    <CheckCircle2 className="h-3 w-3" /> Đã kiểm duyệt
-                  </Badge>
-                  {getDifficultyBadge(exam.difficulty)}
+      {filteredExams.length === 0 ? (
+        <div className="text-center py-16 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-2xl p-8 space-y-3">
+          <BookOpen className="h-10 w-10 mx-auto text-slate-300 dark:text-neutral-600" />
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-200">Không tìm thấy đề thi nào</h3>
+          <p className="text-xs text-slate-400 dark:text-neutral-500 max-w-sm mx-auto">
+            Chưa có đề thi công khai phù hợp với bộ lọc trong hệ thống.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredExams.map((exam) => (
+            <Card key={exam.id} className="border-slate-200 dark:border-neutral-800 hover:border-blue-400 dark:hover:border-orange-500/50 hover:shadow-md transition-all rounded-2xl flex flex-col justify-between overflow-hidden bg-white dark:bg-neutral-900">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between mb-2">
+                  <Badge variant="secondary" className="text-[11px] font-bold dark:bg-neutral-800 dark:text-neutral-200">Toán {exam.grade || 9}</Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Badge className="bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 text-[10px] gap-1">
+                      <CheckCircle2 className="h-3 w-3" /> Đã kiểm duyệt
+                    </Badge>
+                    {getDifficultyBadge(exam.difficulty)}
+                  </div>
                 </div>
-              </div>
-              <CardTitle className="text-sm font-bold text-slate-900 dark:text-neutral-50 leading-snug line-clamp-2">
-                {exam.title}
-              </CardTitle>
-              {exam.author_name && (
-                <p className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">Tác giả: {exam.author_name}</p>
-              )}
-            </CardHeader>
+                <CardTitle className="text-sm font-bold text-slate-900 dark:text-neutral-50 leading-snug line-clamp-2">
+                  {exam.title}
+                </CardTitle>
+                {exam.author_name && (
+                  <p className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">Tác giả: {exam.author_name}</p>
+                )}
+              </CardHeader>
 
-            <CardContent className="pt-0 space-y-3">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-neutral-400 py-2 border-y border-slate-100 dark:border-neutral-800">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> {exam.duration_minutes || 45} phút
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" />{' '}
-                  {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0))
-                    ? 'Tệp PDF'
-                    : `${exam.questions_count || 20} câu`}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Award className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> Thang {exam.total_score || 10}đ
-                </span>
-              </div>
+              <CardContent className="pt-0 space-y-3">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-neutral-400 py-2 border-y border-slate-100 dark:border-neutral-800">
+                  <span className="flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> {exam.duration_minutes || 45} phút
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" />{' '}
+                    {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0))
+                      ? 'Tệp PDF'
+                      : `${exam.questions_count || 20} câu`}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Award className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> Thang {exam.total_score || 10}đ
+                  </span>
+                </div>
 
-              {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0)) ? (
-                <Link href={`/practice/${exam.id}`} className="block">
-                  <Button className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs h-9 font-medium rounded-xl gap-2">
-                    <FileText className="h-4 w-4" /> Xem đề thi (PDF)
-                  </Button>
-                </Link>
-              ) : (
-                <Link href={`/practice/${exam.id}`} className="block">
-                  <Button className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-9 font-medium rounded-xl">
-                    Bắt đầu làm bài
-                  </Button>
-                </Link>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+                {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0)) ? (
+                  <Link href={`/practice/${exam.id}`} className="block">
+                    <Button className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs h-9 font-medium rounded-xl gap-2">
+                      <FileText className="h-4 w-4" /> Xem đề thi (PDF)
+                    </Button>
+                  </Link>
+                ) : (
+                  <Link href={`/practice/${exam.id}`} className="block">
+                    <Button className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-9 font-medium rounded-xl">
+                      Bắt đầu làm bài
+                    </Button>
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

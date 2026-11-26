@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { StreakBadgeCard } from '@/components/student/StreakBadgeCard'
 
 export default function StudentStatisticsPage() {
   const [stats, setStats] = useState<any>({
@@ -121,6 +122,9 @@ export default function StudentStatisticsPage() {
           </Link>
         </Button>
       </div>
+
+      {/* Streak & Huy hiệu Ngọn lửa */}
+      <StreakBadgeCard streak={stats.streak} />
 
       {/* Summary Score Metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -222,20 +226,20 @@ export default function StudentStatisticsPage() {
                 return (
                   <div
                     key={item.submission_id || idx}
-                    className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
+                    className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-neutral-800/50 transition-colors"
                   >
                     <div className="space-y-1.5 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="secondary" className="text-[11px] font-bold bg-slate-100 text-slate-700">
+                        <Badge variant="secondary" className="text-[11px] font-bold bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-300 border border-slate-200 dark:border-neutral-700">
                           Toán {item.grade || 9}
                         </Badge>
                         <Badge
                           className={`text-xs font-bold px-2 py-0.5 ${
                             score >= 8.0
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30'
                               : score >= 5.0
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                              ? 'bg-blue-50 dark:bg-orange-500/15 text-blue-700 dark:text-orange-400 border-blue-200 dark:border-orange-500/30'
+                              : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30'
                           }`}
                         >
                           <Award className="h-3 w-3 mr-1 inline" />
@@ -330,8 +334,9 @@ export default function StudentStatisticsPage() {
           </CardHeader>
           <CardContent className="space-y-3 text-xs text-blue-800 dark:text-neutral-300">
             <p className="leading-relaxed">
-              Dựa trên kết quả luyện đề trong Ngân hàng đề thi, bạn đang duy trì phong độ tốt với điểm trung bình{' '}
-              <strong className="text-blue-950 dark:text-orange-400">{stats.summary?.average_score || 0}đ</strong>. Để nâng cao điểm số lên mức tối đa, hãy chú ý xem lại các câu sai trong từng đề thi để nắm vững phương pháp giải chi tiết.
+              {stats.ai_advice || (stats.summary?.total_exams_done === 0
+                ? 'Bạn chưa hoàn thành bài luyện đề nào trong Ngân hàng đề thi. Hãy chọn một đề thi và bắt đầu làm bài để AI phân tích năng lực toán học của bạn!'
+                : `Dựa trên kết quả luyện đề trong Ngân hàng đề thi, bạn đang đạt điểm trung bình ${stats.summary?.average_score || 0}đ với tỷ lệ làm đúng ${stats.summary?.accuracy_rate || 0}%. Hãy chú ý xem lại các câu làm sai để nâng cao điểm số.`)}
             </p>
             <div className="pt-1">
               <Link href="/exams" className="text-blue-700 dark:text-orange-400 font-bold hover:underline inline-flex items-center gap-1">
@@ -418,46 +423,46 @@ export default function StudentStatisticsPage() {
                     key={q.question_id || q.order_index}
                     className={`p-4 rounded-2xl border transition-all ${
                       isCorrect
-                        ? 'bg-emerald-50/30 border-emerald-200'
-                        : 'bg-rose-50/30 border-rose-200'
+                        ? 'bg-emerald-50/30 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40'
+                        : 'bg-rose-50/30 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/40'
                     }`}
                   >
                     {/* Question Header */}
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs px-2.5 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-800 shadow-2xs">
+                        <span className="font-bold text-xs px-2.5 py-0.5 rounded-lg bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-800 dark:text-neutral-100 shadow-2xs">
                           Câu {q.order_index}
                         </span>
                         {isCorrect ? (
-                          <Badge className="bg-emerald-100 text-emerald-800 border-none text-[10px] gap-1 font-semibold">
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Đúng (+{q.score}đ)
+                          <Badge className="bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border-none text-[10px] gap-1 font-semibold">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Đúng (+{q.score}đ)
                           </Badge>
                         ) : (
-                          <Badge className="bg-rose-100 text-rose-800 border-none text-[10px] gap-1 font-semibold">
-                            <XCircle className="h-3 w-3 text-rose-600" /> Sai (0đ)
+                          <Badge className="bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-400 border-none text-[10px] gap-1 font-semibold">
+                            <XCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" /> Sai (0đ)
                           </Badge>
                         )}
                       </div>
 
                       {/* Quick Answer Summary */}
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="text-slate-600">
+                        <span className="text-slate-600 dark:text-neutral-400">
                           Bạn chọn:{' '}
-                          <b className={isCorrect ? 'text-emerald-700' : 'text-rose-600'}>
+                          <b className={isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                             {studentAns || 'Chưa chọn'}
                           </b>
                         </span>
                         {!isCorrect && (
-                          <span className="text-slate-600">
+                          <span className="text-slate-600 dark:text-neutral-400">
                             | Đáp án đúng:{' '}
-                            <b className="text-emerald-700">{correctAns || 'N/A'}</b>
+                            <b className="text-emerald-700 dark:text-emerald-400">{correctAns || 'N/A'}</b>
                           </span>
                         )}
                       </div>
                     </div>
 
                     {/* Question Content */}
-                    <div className="text-xs text-slate-800 font-medium leading-relaxed my-2">
+                    <div className="text-xs text-slate-800 dark:text-neutral-100 font-medium leading-relaxed my-2">
                       <KaTeXRenderer content={q.content} />
                     </div>
 
@@ -466,7 +471,7 @@ export default function StudentStatisticsPage() {
                         <img
                           src={q.image_url}
                           alt={`Câu hỏi ${q.order_index}`}
-                          className="max-h-52 object-contain rounded-lg border border-slate-200 mx-auto"
+                          className="max-h-52 object-contain rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 mx-auto"
                         />
                       </div>
                     )}
@@ -479,12 +484,12 @@ export default function StudentStatisticsPage() {
                         const isOptionCorrect =
                           Boolean(opt.is_correct) || correctAns.toUpperCase() === optLabel.toUpperCase()
 
-                        let containerStyle = 'bg-white border-slate-200 text-slate-700'
+                        let containerStyle = 'bg-white dark:bg-neutral-900/90 border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-200'
                         let badgeElement = null
 
                         if (isOptionCorrect) {
                           // Luôn tô xanh đáp án đúng
-                          containerStyle = 'bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold shadow-2xs'
+                          containerStyle = 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-500 text-emerald-950 dark:text-emerald-200 font-semibold shadow-2xs'
                           badgeElement = (
                             <Badge className="bg-emerald-600 text-white text-[9px] px-1.5 py-0 border-none shrink-0">
                               Đáp án đúng
@@ -492,7 +497,7 @@ export default function StudentStatisticsPage() {
                           )
                         } else if (isStudentChoice && !isCorrect) {
                           // Nếu học sinh chọn câu này và sai -> tô đỏ nổi bật
-                          containerStyle = 'bg-rose-50 border-rose-400 text-rose-950 font-semibold shadow-2xs'
+                          containerStyle = 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-500 text-rose-950 dark:text-rose-200 font-semibold shadow-2xs'
                           badgeElement = (
                             <Badge className="bg-rose-600 text-white text-[9px] px-1.5 py-0 border-none shrink-0">
                               Bạn đã chọn (Sai)
@@ -526,11 +531,11 @@ export default function StudentStatisticsPage() {
 
                     {/* Detailed Solution / Lời giải chi tiết */}
                     {q.solution && (
-                      <div className="mt-3 p-3 bg-white border border-slate-200/90 rounded-xl text-xs text-slate-800 shadow-2xs">
-                        <span className="font-bold text-blue-700 block mb-0.5">
+                      <div className="mt-3 p-3 bg-white dark:bg-neutral-950/70 border border-slate-200/90 dark:border-neutral-800 rounded-xl text-xs text-slate-800 dark:text-neutral-200 shadow-2xs">
+                        <span className="font-bold text-blue-700 dark:text-orange-400 block mb-0.5">
                           💡 Lời giải & Phương pháp giải chi tiết:
                         </span>
-                        <div className="leading-relaxed text-slate-700">
+                        <div className="leading-relaxed text-slate-700 dark:text-neutral-300">
                           <KaTeXRenderer content={q.solution} />
                         </div>
                       </div>
@@ -541,11 +546,11 @@ export default function StudentStatisticsPage() {
             )}
           </div>
 
-          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-between sm:justify-between">
-            <span className="text-[11px] text-slate-500">
+          <DialogFooter className="pt-3 border-t border-slate-100 dark:border-neutral-800 flex items-center justify-between sm:justify-between">
+            <span className="text-[11px] text-slate-500 dark:text-neutral-400">
               Mẹo: Nhấn &quot;Câu sai&quot; để tập trung ôn lại những câu bạn làm chưa đúng.
             </span>
-            <Button className="text-xs rounded-xl px-5" onClick={() => setReviewModalOpen(false)}>
+            <Button variant="outline" className="text-xs rounded-xl px-5 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800" onClick={() => setReviewModalOpen(false)}>
               Đóng
             </Button>
           </DialogFooter>

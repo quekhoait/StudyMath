@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
@@ -18,11 +18,14 @@ import {
   Menu,
   X,
   UserCog,
+  Share2,
+  Box,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
 
@@ -33,6 +36,19 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const isTeacher = user?.role === 'teacher'
+
+  // Bảo vệ phân quyền phía Client (chống giả mạo cookie `auth-role`)
+  useEffect(() => {
+    if (!user) return
+    if (user.role === 'student') {
+      router.replace('/dashboard')
+      return
+    }
+    const strictAdminPrefixes = ['/admin/users', '/admin/students', '/admin/questions', '/admin/ai-import']
+    if (user.role === 'teacher' && strictAdminPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+      router.replace('/admin/dashboard')
+    }
+  }, [user, pathname, router])
 
   interface NavItem {
     label: string
@@ -47,6 +63,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { label: 'Ngân hàng Câu hỏi', href: '/admin/questions', icon: BookOpen },
     { label: 'Quản lý Đề thi', href: '/admin/exams', icon: FileCheck },
     { label: 'AI Thu thập & Duyệt đề', href: '/admin/ai-import', icon: Bot, badge: 'AI' },
+    { label: 'Mô hình 3D AI', href: '/admin/spatial-3d', icon: Box, badge: '3D' },
     { label: 'Hồ sơ & API Key', href: '/admin/profile', icon: UserCog },
   ]
 
@@ -54,7 +71,9 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { label: 'Bàn làm việc Giáo viên', href: '/admin/dashboard', icon: LayoutDashboard },
     { label: 'Lớp học & Học sinh', href: '/admin/classes', icon: School },
     { label: 'Quản lý Đề thi', href: '/admin/exams', icon: FileCheck },
+    { label: 'Bài tập đã chia sẻ', href: '/admin/shared-assignments', icon: Share2 },
     { label: 'Chấm bài & Nhận xét', href: '/admin/assignments', icon: CheckSquare },
+    { label: 'Mô hình 3D AI', href: '/admin/spatial-3d', icon: Box, badge: '3D' },
     { label: 'Hồ sơ & API Key', href: '/admin/profile', icon: UserCog },
   ]
 
@@ -169,10 +188,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             {/* Theme Toggle Button */}
             <ThemeToggle />
 
-            <Button variant="ghost" size="icon" className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 h-8 w-8 relative">
-              <Bell className="h-4 w-4" />
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-white dark:ring-neutral-900" />
-            </Button>
+            {/* Notification Dropdown with Real-time WebSocket */}
+            <NotificationDropdown />
             <div className="h-4 w-px bg-neutral-200 dark:bg-neutral-800" />
             <Link
               href="/admin/profile"

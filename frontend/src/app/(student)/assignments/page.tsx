@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
+import { QuestionImagesGallery } from '@/components/math/QuestionImagesGallery'
 import {
   Clock,
   CheckCircle2,
@@ -282,63 +283,63 @@ export default function StudentAssignmentsPage() {
                     {/* Header Badges */}
                     <div className="flex flex-wrap items-center gap-2">
                       {item.is_class ? (
-                        <Badge variant="secondary" className="text-xs bg-slate-100 text-slate-700 font-semibold">
-                          <GraduationCap className="h-3.5 w-3.5 mr-1 text-blue-600" />
+                        <Badge variant="secondary" className="text-xs bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-300 border border-slate-200 dark:border-neutral-700 font-semibold">
+                          <GraduationCap className="h-3.5 w-3.5 mr-1 text-blue-600 dark:text-orange-400" />
                           {item.class_name || `Lớp học #${item.class_id}`}
                         </Badge>
                       ) : (
-                        <Badge className="text-xs bg-purple-50 text-purple-700 border-purple-200 font-semibold">
+                        <Badge className="text-xs bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 font-semibold">
                           <User className="h-3 w-3 mr-1" /> Giao riêng cho bạn
                         </Badge>
                       )}
 
                       {isMcq ? (
-                        <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs font-semibold">
+                        <Badge className="bg-indigo-50 dark:bg-orange-500/15 text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 text-xs font-semibold">
                           <Sparkles className="h-3 w-3 mr-1" /> Trắc nghiệm ({item.exam.questions.length} câu)
                         </Badge>
                       ) : (
-                        <Badge className="bg-slate-100 text-slate-700 border-slate-200 text-xs font-semibold">
-                          <FileText className="h-3 w-3 mr-1" /> Tự luận / Nộp file
+                        <Badge className="bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-300 border-slate-200 dark:border-neutral-700 text-xs font-semibold">
+                          <FileText className="h-3 w-3 mr-1 text-rose-500" /> Tự luận / Nộp file
                         </Badge>
                       )}
 
                       {/* Status Badges: Chờ chấm / Đã chấm / Chưa nộp */}
                       {isGraded ? (
-                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-bold px-2.5 py-0.5">
-                          <Award className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                        <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-xs font-bold px-2.5 py-0.5">
+                          <Award className="h-3.5 w-3.5 mr-1 text-emerald-600 dark:text-emerald-400" />
                           Đã chấm: {mySub.score} / 10đ
                         </Badge>
                       ) : isSubmitted ? (
-                        <Badge className="bg-amber-50 text-amber-700 border-amber-300 text-xs font-semibold px-2.5 py-0.5 animate-pulse">
-                          <Clock className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                        <Badge className="bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/30 text-xs font-semibold px-2.5 py-0.5 animate-pulse">
+                          <Clock className="h-3.5 w-3.5 mr-1 text-amber-600 dark:text-amber-400" />
                           Đã nộp bài - Đang chờ chấm
                         </Badge>
                       ) : (
-                        <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-xs font-semibold">
-                          <AlertCircle className="h-3.5 w-3.5 mr-1 text-rose-600" /> Chưa nộp
+                        <Badge className="bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/30 text-xs font-semibold">
+                          <AlertCircle className="h-3.5 w-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Chưa nộp
                         </Badge>
                       )}
                     </div>
 
                     {/* Title & Description */}
                     <div>
-                      <h3 className="text-base font-bold text-slate-900 leading-snug">{item.title}</h3>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-neutral-50 leading-snug">{item.title}</h3>
                       {item.description && (
-                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{item.description}</p>
+                        <p className="text-xs text-slate-600 dark:text-neutral-400 mt-1 leading-relaxed">{item.description}</p>
                       )}
                     </div>
 
                     {/* Meta Info */}
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
-                      <span className="flex items-center gap-1 font-medium text-slate-600">
-                        <User className="h-3.5 w-3.5 text-slate-400" /> Giáo viên: {item.creator?.name || 'Thầy/Cô'}
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-neutral-400 pt-1">
+                      <span className="flex items-center gap-1 font-medium text-slate-600 dark:text-neutral-300">
+                        <User className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> Giáo viên: {item.creator?.name || 'Thầy/Cô'}
                       </span>
-                      <span className="flex items-center gap-1 text-rose-600 font-medium">
+                      <span className="flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium">
                         <Clock className="h-3.5 w-3.5" /> Hạn nộp: {item.due_at || 'Không giới hạn'}
                       </span>
                       {mySub?.submitted_at && (
-                        <span className="flex items-center gap-1 text-slate-500">
-                          <Calendar className="h-3.5 w-3.5 text-slate-400" /> Nộp lúc: {mySub.submitted_at}
+                        <span className="flex items-center gap-1 text-slate-500 dark:text-neutral-400">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" /> Nộp lúc: {mySub.submitted_at}
                         </span>
                       )}
                     </div>
@@ -350,22 +351,22 @@ export default function StudentAssignmentsPage() {
                           href={item.pdf_url || item.exam?.pdf_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-xl font-semibold transition-colors"
+                          className="inline-flex items-center gap-1.5 text-xs text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/30 border border-rose-200 dark:border-rose-800/40 px-3 py-1.5 rounded-xl font-semibold transition-colors"
                         >
-                          <FileText className="h-3.5 w-3.5 text-rose-600" /> Xem đề bài PDF trực tiếp
+                          <FileText className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" /> Xem đề bài PDF trực tiếp
                         </a>
                       </div>
                     )}
 
                     {/* Nhận xét & Đánh giá của giáo viên (khi đã chấm) */}
                     {isGraded && (mySub?.feedback || mySub?.grade?.feedback) && (
-                      <div className="mt-2 p-3.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs text-emerald-950 flex items-start gap-2.5">
-                        <MessageSquare className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                      <div className="mt-2 p-3.5 bg-emerald-50/90 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/40 rounded-xl text-xs text-emerald-950 dark:text-emerald-200 flex items-start gap-2.5">
+                        <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
                         <div>
-                          <p className="font-bold text-emerald-900">
+                          <p className="font-bold text-emerald-900 dark:text-emerald-300">
                             Nhận xét từ thầy cô ({mySub?.grade?.graded_at || 'Mới chấm'}):
                           </p>
-                          <p className="text-xs text-emerald-900/90 mt-0.5 whitespace-pre-wrap leading-relaxed">
+                          <p className="text-xs text-emerald-900/90 dark:text-emerald-200/90 mt-0.5 whitespace-pre-wrap leading-relaxed">
                             {mySub.feedback || mySub.grade?.feedback}
                           </p>
                         </div>
@@ -379,14 +380,14 @@ export default function StudentAssignmentsPage() {
                       // 1. Chưa nộp bài lần nào
                       isMcq ? (
                         <Button
-                          className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-9 px-5 rounded-xl font-semibold gap-1.5 shadow-xs"
+                          className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs h-9 px-5 rounded-xl font-semibold gap-1.5 shadow-xs"
                           onClick={() => openMcqModal(item)}
                         >
                           <Sparkles className="h-3.5 w-3.5" /> Làm bài trắc nghiệm ngay
                         </Button>
                       ) : (
                         <Button
-                          className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 px-5 rounded-xl font-semibold gap-1.5 shadow-xs"
+                          className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs h-9 px-5 rounded-xl font-semibold gap-1.5 shadow-xs"
                           onClick={() => openEssaySubmitModal(item)}
                         >
                           <UploadCloud className="h-3.5 w-3.5" /> Nộp bài giải (Ảnh / File PDF)
@@ -398,24 +399,24 @@ export default function StudentAssignmentsPage() {
                         {isMcq ? (
                           <Button
                             variant="outline"
-                            className="text-xs h-8 px-4 rounded-xl text-indigo-700 border-indigo-200 hover:bg-indigo-50 font-semibold gap-1.5"
+                            className="text-xs h-8 px-4 rounded-xl text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 hover:bg-indigo-50 dark:hover:bg-orange-500/10 font-semibold gap-1.5"
                             onClick={() => openSubmissionReview(item)}
                           >
-                            <Eye className="h-3.5 w-3.5 text-indigo-600" /> Xem lại bài làm & kết quả
+                            <Eye className="h-3.5 w-3.5 text-indigo-600 dark:text-orange-400" /> Xem lại bài làm & kết quả
                           </Button>
                         ) : (
                           <Button
                             variant="outline"
-                            className="text-xs h-8 px-4 rounded-xl text-slate-700 border-slate-200 hover:bg-slate-50 font-semibold gap-1.5"
+                            className="text-xs h-8 px-4 rounded-xl text-slate-700 dark:text-neutral-200 border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 font-semibold gap-1.5"
                             onClick={() => {
                               setActiveAssignment(item)
                               setViewSubmissionModalOpen(true)
                             }}
                           >
-                            <Eye className="h-3.5 w-3.5 text-slate-500" /> Xem lại bài làm đã nộp
+                            <Eye className="h-3.5 w-3.5 text-slate-500 dark:text-neutral-400" /> Xem lại bài làm đã nộp
                           </Button>
                         )}
-                        <span className="text-[11px] text-slate-400 italic">
+                        <span className="text-[11px] text-slate-400 dark:text-neutral-500 italic">
                           (Đã chấm điểm - Không thể chỉnh sửa)
                         </span>
                       </div>
@@ -427,21 +428,21 @@ export default function StudentAssignmentsPage() {
                           {isMcq ? (
                             <Button
                               variant="outline"
-                              className="text-xs h-8 px-3 rounded-xl text-slate-700 border-slate-200 hover:bg-slate-50 font-medium gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl text-slate-700 dark:text-neutral-200 border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 font-medium gap-1.5"
                               onClick={() => openSubmissionReview(item)}
                             >
-                              <Eye className="h-3.5 w-3.5 text-slate-500" /> Xem lại bài làm
+                              <Eye className="h-3.5 w-3.5 text-slate-500 dark:text-neutral-400" /> Xem lại bài làm
                             </Button>
                           ) : (
                             <Button
                               variant="outline"
-                              className="text-xs h-8 px-3 rounded-xl text-slate-700 border-slate-200 hover:bg-slate-50 font-medium gap-1.5"
+                              className="text-xs h-8 px-3 rounded-xl text-slate-700 dark:text-neutral-200 border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 font-medium gap-1.5"
                               onClick={() => {
                                 setActiveAssignment(item)
                                 setViewSubmissionModalOpen(true)
                               }}
                             >
-                              <Eye className="h-3.5 w-3.5 text-slate-500" /> Xem lại file đã nộp
+                              <Eye className="h-3.5 w-3.5 text-slate-500 dark:text-neutral-400" /> Xem lại file đã nộp
                             </Button>
                           )}
 
@@ -463,7 +464,7 @@ export default function StudentAssignmentsPage() {
                           )}
                         </div>
 
-                        <span className="text-[11px] text-amber-600 font-medium flex items-center gap-1">
+                        <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
                           <Clock className="h-3 w-3" /> Đang chờ chấm (Có thể sửa lại)
                         </span>
                       </div>
@@ -478,14 +479,14 @@ export default function StudentAssignmentsPage() {
 
       {/* 1. Modal Nộp & Chỉnh Sửa Tự Luận / File PDF */}
       <Dialog open={submitEssayModalOpen} onOpenChange={setSubmitEssayModalOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-xl bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
+            <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
               {activeAssignment?.my_submission?.status === 'submitted'
                 ? `Chỉnh sửa bài nộp: ${activeAssignment?.title}`
                 : `Nộp bài tập tự luận: ${activeAssignment?.title}`}
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400">
               {activeAssignment?.my_submission?.status === 'submitted'
                 ? 'Bài làm đang chờ chấm. Bạn có thể thay đổi ảnh / file PDF hoặc cập nhật ghi chú bên dưới.'
                 : 'Chụp ảnh bài làm ra giấy/vở hoặc tải lên file PDF để giáo viên chấm điểm'}
@@ -495,19 +496,19 @@ export default function StudentAssignmentsPage() {
           <div className="space-y-4 pt-2">
             {/* Hướng dẫn của đề bài */}
             {activeAssignment?.description && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">Yêu cầu đề bài: </span>
+              <div className="p-3 bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 rounded-xl text-xs text-slate-700 dark:text-neutral-300">
+                <span className="font-semibold text-slate-900 dark:text-neutral-100">Yêu cầu đề bài: </span>
                 {activeAssignment.description}
               </div>
             )}
 
             {/* Upload File / Ảnh */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-800">
+              <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200">
                 Tải ảnh bài làm hoặc File PDF (*):
               </label>
 
-              <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 bg-slate-50/50 rounded-2xl p-5 text-center transition-all cursor-pointer relative">
+              <div className="border-2 border-dashed border-slate-200 dark:border-neutral-700 hover:border-blue-400 dark:hover:border-orange-500 bg-slate-50/50 dark:bg-neutral-950/50 rounded-2xl p-5 text-center transition-all cursor-pointer relative">
                 <Input
                   type="file"
                   accept="image/*,application/pdf"
@@ -531,14 +532,14 @@ export default function StudentAssignmentsPage() {
                 />
 
                 <div className="flex flex-col items-center justify-center space-y-2">
-                  <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-orange-500/10 text-blue-600 dark:text-orange-400 flex items-center justify-center">
                     <UploadCloud className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-slate-700">
+                    <p className="text-xs font-bold text-slate-700 dark:text-neutral-200">
                       {fileUrl ? 'Nhấn để chọn ảnh hoặc file PDF khác thay thế' : 'Nhấn vào đây để tải ảnh hoặc file PDF bài làm'}
                     </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-slate-400 dark:text-neutral-500 mt-0.5">
                       Hỗ trợ định dạng PNG, JPG, JPEG hoặc PDF (Tối đa 15MB)
                     </p>
                   </div>
@@ -547,20 +548,20 @@ export default function StudentAssignmentsPage() {
 
               {/* Preview */}
               {fileUrl && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="p-3 bg-slate-50 dark:bg-neutral-950/70 border border-slate-200 dark:border-neutral-800 rounded-xl space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-neutral-200 flex items-center gap-1.5">
                       {fileUrl.startsWith('data:application/pdf') ? (
                         <FileText className="h-4 w-4 text-rose-500" />
                       ) : (
-                        <ImageIcon className="h-4 w-4 text-blue-500" />
+                        <ImageIcon className="h-4 w-4 text-blue-500 dark:text-orange-400" />
                       )}
                       Đã chọn: {fileName || 'Tài liệu bài làm'}
                     </span>
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="text-xs text-rose-600 hover:text-rose-700 h-6 px-2"
+                      className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 h-6 px-2"
                       onClick={() => {
                         setFileUrl('')
                         setFileName('')
@@ -574,7 +575,7 @@ export default function StudentAssignmentsPage() {
                     <img
                       src={fileUrl}
                       alt="Xem trước bài làm"
-                      className="max-h-56 object-contain rounded-lg border border-slate-200 mx-auto"
+                      className="max-h-56 object-contain rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 mx-auto"
                     />
                   )}
                 </div>
@@ -583,7 +584,7 @@ export default function StudentAssignmentsPage() {
 
             {/* Lời giải hoặc ghi chú thêm */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-800">
+              <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200">
                 Ghi chú lời giải trực tuyến (Tùy chọn):
               </label>
               <Textarea
@@ -591,17 +592,17 @@ export default function StudentAssignmentsPage() {
                 placeholder="Nhập ghi chú hoặc tóm tắt các bước giải nếu muốn..."
                 value={solutionText}
                 onChange={(e) => setSolutionText(e.target.value)}
-                className="text-xs rounded-xl"
+                className="text-xs rounded-xl dark:bg-neutral-950 dark:border-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-500"
               />
             </div>
           </div>
 
-          <DialogFooter className="pt-3">
-            <Button variant="outline" className="text-xs rounded-xl" onClick={() => setSubmitEssayModalOpen(false)}>
+          <DialogFooter className="pt-3 border-t border-slate-100 dark:border-neutral-800">
+            <Button variant="outline" className="text-xs rounded-xl dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800" onClick={() => setSubmitEssayModalOpen(false)}>
               Hủy
             </Button>
             <Button
-              className="bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-xl px-5 font-semibold"
+              className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs rounded-xl px-5 font-semibold"
               onClick={handleSubmitEssay}
               disabled={isSubmitting}
             >
@@ -617,22 +618,22 @@ export default function StudentAssignmentsPage() {
 
       {/* 2. Modal Làm & Chỉnh Sửa Bài Trắc Nghiệm Trực Tuyến */}
       <Dialog open={submitMcqModalOpen} onOpenChange={setSubmitMcqModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
           <DialogHeader>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <DialogTitle className="text-base font-bold text-slate-900">
+                <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
                   {activeAssignment?.my_submission?.status === 'submitted'
                     ? `Chỉnh sửa bài làm trắc nghiệm: ${activeAssignment?.title}`
                     : `Làm bài trắc nghiệm: ${activeAssignment?.title}`}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                   {activeAssignment?.my_submission?.status === 'submitted'
                     ? 'Bạn có thể thay đổi câu trả lời đã chọn và cập nhật lại bài nộp trước khi giáo viên chấm điểm'
                     : 'Chọn câu trả lời đúng cho từng câu hỏi bên dưới và nhấn nộp bài'}
                 </DialogDescription>
               </div>
-              <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs shrink-0">
+              <Badge className="bg-indigo-50 dark:bg-orange-500/15 text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 text-xs shrink-0">
                 Đã chọn: {Object.keys(mcqAnswers).length} / {activeAssignment?.exam?.questions?.length || 0} câu
               </Badge>
             </div>
@@ -645,27 +646,25 @@ export default function StudentAssignmentsPage() {
               const selectedVal = mcqAnswers[qId] || ''
 
               return (
-                <div key={qId} className="p-4 bg-slate-50/70 border border-slate-200 rounded-2xl space-y-3">
+                <div key={qId} className="p-4 bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
+                    <span className="font-bold text-xs text-blue-700 dark:text-orange-400 bg-blue-50 dark:bg-orange-500/15 px-2 py-0.5 rounded-md border border-blue-100 dark:border-orange-500/30">
                       Câu {idx + 1}
                     </span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-400 dark:text-neutral-400">
                       ({item.score || 1.0} điểm)
                     </span>
                   </div>
 
-                  <div className="text-xs font-medium text-slate-800 leading-relaxed">
+                  <div className="text-xs font-medium text-slate-800 dark:text-neutral-100 leading-relaxed">
                     <KaTeXRenderer content={q.content} />
                   </div>
 
-                  {q.image_url && (
-                    <img
-                      src={q.image_url}
-                      alt={`Câu hỏi ${idx + 1}`}
-                      className="max-h-48 object-contain rounded-lg border border-slate-200 mx-auto"
-                    />
-                  )}
+                  <QuestionImagesGallery
+                    images={q.images}
+                    fallbackUrl={q.image_url}
+                    maxHeightClass="max-h-48"
+                  />
 
                   {/* Options */}
                   <RadioGroup
@@ -685,14 +684,21 @@ export default function StudentAssignmentsPage() {
                           key={opt.id || opt.label}
                           className={`flex items-center gap-3 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                             isChosen
-                              ? 'bg-blue-50 dark:bg-orange-500/15 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-300 shadow-xs'
-                              : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-600 text-slate-700 dark:text-neutral-200'
+                              ? 'bg-blue-50 dark:bg-orange-500/20 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-200 shadow-xs'
+                              : 'bg-white dark:bg-neutral-900/90 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-200'
                           }`}
                         >
                           <RadioGroupItem value={opt.label} id={`opt-${qId}-${opt.label}`} />
-                          <span className="font-bold text-xs text-slate-600 dark:text-neutral-400">{opt.label}.</span>
-                          <span className="flex-1">
-                            <KaTeXRenderer content={opt.content} />
+                          <span className="font-bold text-xs text-slate-600 dark:text-neutral-300">{opt.label}.</span>
+                          <span className="flex-1 space-y-1.5">
+                            {opt.content && <KaTeXRenderer content={opt.content} />}
+                            {opt.image_url && (
+                              <img
+                                src={opt.image_url}
+                                alt={`Đáp án ${opt.label}`}
+                                className="max-h-32 max-w-full object-contain rounded border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
+                              />
+                            )}
                           </span>
                         </label>
                       )
@@ -703,16 +709,16 @@ export default function StudentAssignmentsPage() {
             })}
           </div>
 
-          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-between sm:justify-between">
-            <span className="text-xs text-slate-500">
+          <DialogFooter className="pt-3 border-t border-slate-100 dark:border-neutral-800 flex items-center justify-between sm:justify-between">
+            <span className="text-xs text-slate-500 dark:text-neutral-400">
               Hãy kiểm tra kỹ các câu hỏi trước khi nhấn nộp bài
             </span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" className="text-xs rounded-xl" onClick={() => setSubmitMcqModalOpen(false)}>
+              <Button variant="outline" className="text-xs rounded-xl dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800" onClick={() => setSubmitMcqModalOpen(false)}>
                 Hủy
               </Button>
               <Button
-                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded-xl px-5 font-semibold"
+                className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs rounded-xl px-5 font-semibold"
                 onClick={handleSubmitMcq}
                 disabled={isSubmitting}
               >
@@ -729,14 +735,14 @@ export default function StudentAssignmentsPage() {
 
       {/* 3. Modal Xem Lại Bài Làm (Hỗ trợ cả Chờ chấm & Đã chấm) */}
       <Dialog open={reviewModalOpen} onOpenChange={setReviewModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
           <DialogHeader>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <DialogTitle className="text-base font-bold text-slate-900">
+                <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
                   Xem lại bài làm: {activeAssignment?.title}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                   {activeAssignment?.my_submission?.status === 'graded'
                     ? 'Bài đã được giáo viên chấm điểm. Đối chiếu câu trả lời của bạn với đáp án và lời giải chi tiết.'
                     : 'Bài đang chờ giáo viên chấm điểm. Bạn có thể xem lại các câu trả lời bạn đã chọn.'}
@@ -744,11 +750,11 @@ export default function StudentAssignmentsPage() {
               </div>
 
               {activeAssignment?.my_submission?.status === 'graded' ? (
-                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-bold px-3 py-1 shrink-0">
+                <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-xs font-bold px-3 py-1 shrink-0">
                   Điểm số: {reviewData?.submission?.score || activeAssignment?.my_submission?.score} / 10đ
                 </Badge>
               ) : (
-                <Badge className="bg-amber-50 text-amber-700 border-amber-300 text-xs font-semibold px-3 py-1 shrink-0 animate-pulse">
+                <Badge className="bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/30 text-xs font-semibold px-3 py-1 shrink-0 animate-pulse">
                   <Clock className="h-3 w-3 mr-1 inline" /> Đang chờ chấm
                 </Badge>
               )}
@@ -757,8 +763,8 @@ export default function StudentAssignmentsPage() {
 
           <div className="flex-1 overflow-y-auto space-y-4 py-3 pr-2">
             {isLoadingReview ? (
-              <div className="py-12 text-center text-xs text-slate-500">
-                <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-indigo-600 border-t-transparent mb-3" />
+              <div className="py-12 text-center text-xs text-slate-500 dark:text-neutral-400">
+                <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-indigo-600 dark:border-orange-500 border-t-transparent mb-3" />
                 <p>Đang tải bài làm của bạn...</p>
               </div>
             ) : reviewData?.questions?.length > 0 ? (
@@ -772,9 +778,9 @@ export default function StudentAssignmentsPage() {
                     className={`p-4 rounded-2xl border transition-all ${
                       isGraded
                         ? isCorrect
-                          ? 'bg-emerald-50/40 border-emerald-200'
-                          : 'bg-rose-50/40 border-rose-200'
-                        : 'bg-slate-50/80 border-slate-200'
+                          ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40'
+                          : 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/40'
+                        : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -817,12 +823,12 @@ export default function StudentAssignmentsPage() {
                         const isStudent = q.student_answer === opt.label
                         const isTargetCorrect = opt.is_correct || q.correct_answer === opt.label
 
-                        let optClass = 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-200'
+                        let optClass = 'bg-white dark:bg-neutral-900/90 border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-200'
                         if (isGraded) {
                           if (isTargetCorrect) {
-                            optClass = 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-500 text-emerald-900 dark:text-emerald-200 font-semibold'
+                            optClass = 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-600 text-emerald-900 dark:text-emerald-200 font-semibold'
                           } else if (isStudent && !isCorrect) {
-                            optClass = 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-500 text-rose-900 dark:text-rose-200 line-through'
+                            optClass = 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-600 text-rose-900 dark:text-rose-200 line-through'
                           }
                         } else {
                           if (isStudent) {
@@ -848,7 +854,7 @@ export default function StudentAssignmentsPage() {
 
                     {/* Solution / Giải thích khi đã chấm */}
                     {isGraded && q.solution && (
-                      <div className="mt-3 p-2.5 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-xl text-xs text-slate-700 dark:text-neutral-200">
+                      <div className="mt-3 p-2.5 bg-white dark:bg-neutral-950/70 border border-slate-200 dark:border-neutral-800 rounded-xl text-xs text-slate-700 dark:text-neutral-200">
                         <span className="font-bold text-blue-700 dark:text-orange-400">Lời giải chi tiết: </span>
                         <KaTeXRenderer content={q.solution} />
                       </div>
@@ -856,7 +862,7 @@ export default function StudentAssignmentsPage() {
 
                     {/* Ảnh bài giải mẫu / Barem khi đã chấm */}
                     {isGraded && q.solution_image_url && (
-                      <div className="mt-2.5 p-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-xl text-xs space-y-1.5">
+                      <div className="mt-2.5 p-2.5 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40 rounded-xl text-xs space-y-1.5">
                         <span className="font-bold text-emerald-800 dark:text-emerald-300">Ảnh bài giải mẫu / Barem đáp án:</span>
                         <div>
                           <img
@@ -873,17 +879,17 @@ export default function StudentAssignmentsPage() {
                 )
               })
             ) : (
-              <p className="text-xs text-slate-500 text-center py-8">
+              <p className="text-xs text-slate-500 dark:text-neutral-400 text-center py-8">
                 Không tìm thấy dữ liệu chi tiết bài làm.
               </p>
             )}
           </div>
 
-          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-between sm:justify-between">
+          <DialogFooter className="pt-3 border-t border-slate-100 dark:border-neutral-800 flex items-center justify-between sm:justify-between">
             {activeAssignment?.my_submission?.status === 'submitted' ? (
               <Button
                 variant="outline"
-                className="text-xs rounded-xl text-amber-700 border-amber-300 hover:bg-amber-50 font-semibold gap-1.5"
+                className="text-xs rounded-xl text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 font-semibold gap-1.5"
                 onClick={() => {
                   setReviewModalOpen(false)
                   openMcqModal(activeAssignment)
@@ -892,11 +898,11 @@ export default function StudentAssignmentsPage() {
                 <Pencil className="h-3.5 w-3.5" /> Sửa bài làm này
               </Button>
             ) : (
-              <span className="text-[11px] text-slate-400 italic">
+              <span className="text-[11px] text-slate-400 dark:text-neutral-500 italic">
                 Bài làm đã chấm điểm không thể sửa lại
               </span>
             )}
-            <Button className="text-xs rounded-xl" onClick={() => setReviewModalOpen(false)}>
+            <Button className="text-xs rounded-xl dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800" variant="outline" onClick={() => setReviewModalOpen(false)}>
               Đóng
             </Button>
           </DialogFooter>
@@ -905,23 +911,23 @@ export default function StudentAssignmentsPage() {
 
       {/* 4. Modal Xem Ảnh / File Đã Nộp Tự Luận */}
       <Dialog open={viewSubmissionModalOpen} onOpenChange={setViewSubmissionModalOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
           <DialogHeader>
             <div className="flex items-center justify-between">
               <div>
-                <DialogTitle className="text-base font-bold text-slate-900">
+                <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
                   Bài làm đã nộp: {activeAssignment?.title}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                   Nộp lúc: {activeAssignment?.my_submission?.submitted_at || 'Mới nộp'}
                 </DialogDescription>
               </div>
               {activeAssignment?.my_submission?.status === 'graded' ? (
-                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-bold">
+                <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-xs font-bold">
                   Đã chấm: {activeAssignment?.my_submission?.score} / 10đ
                 </Badge>
               ) : (
-                <Badge className="bg-amber-50 text-amber-700 border-amber-300 text-xs font-semibold animate-pulse">
+                <Badge className="bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/30 text-xs font-semibold animate-pulse">
                   <Clock className="h-3 w-3 mr-1 inline" /> Đang chờ chấm
                 </Badge>
               )}
@@ -933,7 +939,7 @@ export default function StudentAssignmentsPage() {
               activeAssignment.my_submission.file_url.startsWith('data:application/pdf') ? (
                 <div className="text-center py-6 space-y-3">
                   <FileText className="h-12 w-12 text-rose-500 mx-auto" />
-                  <p className="text-xs text-slate-700 font-semibold">Tài liệu bài làm PDF</p>
+                  <p className="text-xs text-slate-700 dark:text-neutral-200 font-semibold">Tài liệu bài làm PDF</p>
                   <a
                     href={activeAssignment.my_submission.file_url}
                     download="Bai_lam.pdf"
@@ -946,27 +952,27 @@ export default function StudentAssignmentsPage() {
                 <img
                   src={activeAssignment.my_submission.file_url}
                   alt="Bài làm của bạn"
-                  className="max-h-[60vh] object-contain rounded-xl border border-slate-200 mx-auto"
+                  className="max-h-[60vh] object-contain rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 mx-auto"
                 />
               )
             ) : (
-              <p className="text-xs text-slate-500 text-center py-4">Chưa có file đính kèm.</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400 text-center py-4">Chưa có file đính kèm.</p>
             )}
 
             {/* Ghi chú nếu có */}
             {activeAssignment?.my_submission?.content && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">Ghi chú bài làm: </span>
+              <div className="p-3 bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 rounded-xl text-xs text-slate-700 dark:text-neutral-300">
+                <span className="font-semibold text-slate-900 dark:text-neutral-100">Ghi chú bài làm: </span>
                 {activeAssignment.my_submission.content}
               </div>
             )}
           </div>
 
-          <DialogFooter className="flex items-center justify-between sm:justify-between">
+          <DialogFooter className="flex items-center justify-between sm:justify-between border-t border-slate-100 dark:border-neutral-800 pt-3">
             {activeAssignment?.my_submission?.status === 'submitted' ? (
               <Button
                 variant="outline"
-                className="text-xs rounded-xl text-amber-700 border-amber-300 hover:bg-amber-50 font-semibold gap-1.5"
+                className="text-xs rounded-xl text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 font-semibold gap-1.5"
                 onClick={() => {
                   setViewSubmissionModalOpen(false)
                   openEssaySubmitModal(activeAssignment)
@@ -975,11 +981,11 @@ export default function StudentAssignmentsPage() {
                 <Pencil className="h-3.5 w-3.5" /> Sửa / Đổi bài nộp
               </Button>
             ) : (
-              <span className="text-[11px] text-slate-400 italic">
+              <span className="text-[11px] text-slate-400 dark:text-neutral-500 italic">
                 Bài làm đã chấm điểm không thể sửa lại
               </span>
             )}
-            <Button variant="outline" className="text-xs rounded-xl" onClick={() => setViewSubmissionModalOpen(false)}>
+            <Button variant="outline" className="text-xs rounded-xl dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800" onClick={() => setViewSubmissionModalOpen(false)}>
               Đóng
             </Button>
           </DialogFooter>

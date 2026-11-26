@@ -36,10 +36,19 @@ class Config:
 
     SQLALCHEMY_DATABASE_URI = database_url or "sqlite:///mathmaster.db"
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_recycle": 280,
-        "pool_pre_ping": True,
-    }
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {
+            "pool_pre_ping": True,
+        }
+        if SQLALCHEMY_DATABASE_URI.startswith("sqlite")
+        else {
+            "pool_recycle": 280,
+            "pool_pre_ping": True,
+            "pool_size": int(os.getenv("DB_POOL_SIZE", "10")),
+            "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "20")),
+            "pool_timeout": 30,
+        }
+    )
 
     # Google OAuth
     GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")

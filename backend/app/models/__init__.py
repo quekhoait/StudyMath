@@ -9,6 +9,7 @@ from app.models.assignment_model import (
 )
 from app.models.ai_model import AiImportJob, AiImportResult
 from app.models.otp_model import EmailOTP
+from app.models.notification_model import Notification
 
 __all__ = [
     'db',
@@ -33,5 +34,6 @@ __all__ = [
     'AiImportJob',
     'AiImportResult',
     'EmailOTP',
+    'Notification',
 ]
 

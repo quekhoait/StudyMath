@@ -1,7 +1,10 @@
+import json
 import random
+from collections import defaultdict
 from datetime import datetime
 from typing import Optional, List
 from sqlalchemy import select, func
+from sqlalchemy.orm import joinedload, selectinload
 from app.models.base_model import db
 from app.models.exam_model import Exam, ExamQuestion, ExamShare
 from app.models.assignment_model import Submission, SubmissionAnswer
@@ -10,6 +13,27 @@ from app.models.user_model import User
 from app.repositories import exam_repo, user_repo
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
+
+
+def _normalize_question_images(q_data: dict):
+    """Chuẩn hóa danh sách ảnh kèm chú thích của câu hỏi."""
+    raw_images = q_data.get('images')
+    normalized = []
+    if isinstance(raw_images, list):
+        for item in raw_images:
+            if isinstance(item, dict) and item.get('url'):
+                normalized.append({
+                    'url': str(item.get('url')).strip(),
+                    'caption': str(item.get('caption') or '').strip()
+                })
+            elif isinstance(item, str) and item.strip():
+                normalized.append({'url': item.strip(), 'caption': ''})
+    elif q_data.get('image_url'):
+        normalized.append({'url': str(q_data.get('image_url')).strip(), 'caption': ''})
+
+    first_url = normalized[0]['url'] if normalized else None
+    images_json = json.dumps(normalized, ensure_ascii=False) if normalized else None
+    return images_json, first_url, bool(normalized)
 
 
 def _process_shared_emails(exam_id: int, shared_emails_input) -> list:
@@ -43,14 +67,52 @@ def _process_shared_emails(exam_id: int, shared_emails_input) -> list:
     return added_emails
 
 
+def _can_access_exam(exam: Exam, current_user: Optional[User]) -> bool:
+    """Kiểm tra quyền xem/làm đề thi (công khai, riêng tư được chia sẻ, bài tập lớp, hoặc tác giả/admin)."""
+    if exam.is_public and exam.status == 'published':
+        return True
+
+    if not current_user:
+        return False
+
+    if current_user.role == 'admin' or exam.created_by == current_user.id:
+        return True
+
+    user_email = (current_user.email or '').strip().lower()
+    if user_email and any(s.email == user_email for s in exam.shares):
+        return True
+
+    # Kiểm tra nếu đề thi được gắn vào bài tập (Assignment) giao cho lớp/học sinh này
+    if current_user.role == 'student':
+        from app.models.assignment_model import Assignment, AssignmentTarget
+        from sqlalchemy import or_
+        student_class_ids = [c.id for c in current_user.classes]
+        assigned = (
+            Assignment.query
+            .join(AssignmentTarget, Assignment.id == AssignmentTarget.assignment_id)
+            .filter(
+                Assignment.exam_id == exam.id,
+                or_(
+                    (AssignmentTarget.target_type == 'class') & (AssignmentTarget.target_id.in_(student_class_ids if student_class_ids else [-1])),
+                    (AssignmentTarget.target_type == 'student') & (AssignmentTarget.target_id == current_user.id)
+                )
+            )
+            .first()
+        )
+        if assigned:
+            return True
+
+    return False
+
+
 def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
     grade = params.get('grade')
     type_ = params.get('type')
     difficulty = params.get('difficulty')
     status = params.get('status')
     scope = params.get('scope')
-    page = int(params.get('page', 1))
-    per_page = int(params.get('per_page', 10))
+    page = max(1, int(params.get('page', 1) or 1))
+    per_page = min(max(1, int(params.get('per_page', 10) or 10)), 100)
 
     user_id = current_user.id if current_user else None
     user_role = current_user.role if current_user else None
@@ -71,7 +133,8 @@ def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
 
     items = []
     for e in exams:
-        d = e.to_dict()
+        can_manage = bool(current_user and (current_user.role == 'admin' or e.created_by == current_user.id))
+        d = e.to_dict(include_shares=can_manage)
         if user_email and any(s.email == user_email.strip().lower() for s in e.shares):
             d['is_shared_with_me'] = True
         items.append(d)
@@ -85,26 +148,18 @@ def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
 
 
 def get_exam_detail(exam_id: int, is_admin: bool = False, current_user: Optional[User] = None) -> dict:
-    exam = exam_repo.get_by_id(exam_id)
+    exam = exam_repo.get_by_id(exam_id, eager_questions=True)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
 
-    # Kiểm tra quyền truy cập đối với đề Private
-    if not exam.is_public and exam.status == 'private':
-        user_role = current_user.role if current_user else None
-        user_id = current_user.id if current_user else None
-        user_email = current_user.email.strip().lower() if current_user else None
+    if not _can_access_exam(exam, current_user):
+        raise AppException(
+            "Đề thi này ở chế độ Riêng tư hoặc chưa xuất bản. Bạn không có quyền truy cập đề thi này.",
+            status_code=403
+        )
 
-        can_access = False
-        if exam.created_by == user_id:
-            can_access = True
-        elif user_email and any(s.email == user_email for s in exam.shares):
-            can_access = True
-
-        if not can_access:
-            raise AppException("Đề thi này được giáo viên đặt chế độ Riêng tư (Private). Bạn không nằm trong danh sách email được cấp quyền.", status_code=403)
-
-    return exam.to_dict(include_questions=True, include_correct=is_admin)
+    can_manage = bool(current_user and (current_user.role == 'admin' or exam.created_by == current_user.id))
+    return exam.to_dict(include_questions=True, include_correct=can_manage, include_shares=can_manage)
 
 
 def create_exam(data: dict, user_id: int) -> dict:
@@ -127,6 +182,17 @@ def create_exam(data: dict, user_id: int) -> dict:
             status = 'published'
             is_public = True
 
+    pdf_url = data.get('pdf_url')
+    if pdf_url and isinstance(pdf_url, str) and pdf_url.startswith('data:'):
+        try:
+            from app.services import cloudinary_service
+            uploaded_url = cloudinary_service.upload_file(pdf_url, resource_type='raw', folder='studymath/exams')
+            if uploaded_url:
+                pdf_url = uploaded_url
+        except Exception:
+            # Giữ nguyên chuỗi base64 vì cột MySQL đã là LONGTEXT
+            pass
+
     exam = Exam(
         title=title,
         description=data.get('description', ''),
@@ -138,7 +204,7 @@ def create_exam(data: dict, user_id: int) -> dict:
         created_by=user_id,
         is_public=is_public,
         status=status,
-        pdf_url=data.get('pdf_url'),
+        pdf_url=pdf_url,
         show_solution_mode=data.get('show_solution_mode', 'after_submit')
     )
     exam = exam_repo.save(exam)
@@ -167,9 +233,13 @@ def create_exam(data: dict, user_id: int) -> dict:
             q_options = q_data.get('options', [])
             q_type = q_data.get('type') or ('single' if q_options else 'essay')
 
+            images_json, first_img_url, has_img = _normalize_question_images(q_data)
             new_q = Question(
                 content=q_data.get('content').strip(),
                 solution=q_data.get('solution', '').strip(),
+                image_url=first_img_url,
+                images_json=images_json,
+                has_image=has_img,
                 solution_image_url=q_data.get('solution_image_url'),
                 type=q_type,
                 difficulty=q_data.get('difficulty', exam.difficulty or 'medium'),
@@ -185,6 +255,7 @@ def create_exam(data: dict, user_id: int) -> dict:
                     question_id=new_q.id,
                     label=opt.get('label', 'A'),
                     content=opt.get('content', '').strip(),
+                    image_url=opt.get('image_url') or None,
                     is_correct=bool(opt.get('is_correct', False))
                 )
                 db.session.add(new_opt)
@@ -225,66 +296,67 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
     if not title:
         title = f"Đề thi trắc nghiệm Toán {grade} - {question_count} câu ({datetime.now().strftime('%d/%m/%Y')})"
 
-    if question_count < 1:
-        raise AppException("Số lượng câu hỏi phải từ 1 trở lên.", status_code=400)
+    if question_count < 1 or question_count > 100:
+        raise AppException("Số lượng câu hỏi phải từ 1 đến 100 câu.", status_code=400)
 
-    # 1. Lọc câu hỏi khả dụng
-    query = Question.query.filter(
+    # 1. Lọc danh sách (id, difficulty) nhẹ thay vì nạp toàn bộ bảng Question vào RAM
+    base_stmt = select(Question.id, Question.difficulty).where(
         Question.deleted_at.is_(None),
         Question.status == 'published'
     )
 
     topic_id = data.get('topic_id')
     chapter_id = data.get('chapter_id')
+    filtered_stmt = base_stmt
     if topic_id:
-        query = query.filter(Question.topic_id == int(topic_id))
+        filtered_stmt = filtered_stmt.where(Question.topic_id == int(topic_id))
     elif chapter_id:
-        query = query.filter(Question.chapter_id == int(chapter_id))
+        filtered_stmt = filtered_stmt.where(Question.chapter_id == int(chapter_id))
 
-    available_questions = query.all()
+    available_rows = db.session.execute(filtered_stmt).all()
 
-    if len(available_questions) < question_count:
-        fallback_query = Question.query.filter(
-            Question.deleted_at.is_(None),
-            Question.status == 'published'
-        )
-        available_questions = fallback_query.all()
+    if len(available_rows) < question_count and (topic_id or chapter_id):
+        available_rows = db.session.execute(base_stmt).all()
 
-    if not available_questions:
+    if not available_rows:
         raise AppException("Ngân hàng câu hỏi hiện chưa có câu hỏi nào để tạo đề.", status_code=400)
 
-    # 2. Thuật toán chọn câu hỏi
-    selected_questions = []
-    if difficulty == 'mixed' and len(available_questions) >= question_count:
+    # 2. Thuật toán chọn ngẫu nhiên ID câu hỏi
+    selected_ids = []
+    if difficulty == 'mixed' and len(available_rows) >= question_count:
         easy_target = max(1, int(question_count * 0.4))
         med_target = max(1, int(question_count * 0.4))
         hard_target = max(1, question_count - easy_target - med_target)
 
-        easy_pool = [q for q in available_questions if q.difficulty == 'easy']
-        med_pool = [q for q in available_questions if q.difficulty == 'medium']
-        hard_pool = [q for q in available_questions if q.difficulty in ['hard', 'very_hard']]
+        easy_pool = [r[0] for r in available_rows if r[1] == 'easy']
+        med_pool = [r[0] for r in available_rows if r[1] == 'medium']
+        hard_pool = [r[0] for r in available_rows if r[1] in ['hard', 'very_hard']]
 
-        selected_questions.extend(random.sample(easy_pool, min(len(easy_pool), easy_target)))
-        selected_questions.extend(random.sample(med_pool, min(len(med_pool), med_target)))
-        selected_questions.extend(random.sample(hard_pool, min(len(hard_pool), hard_target)))
+        selected_ids.extend(random.sample(easy_pool, min(len(easy_pool), easy_target)))
+        selected_ids.extend(random.sample(med_pool, min(len(med_pool), med_target)))
+        selected_ids.extend(random.sample(hard_pool, min(len(hard_pool), hard_target)))
 
-        remaining_needed = question_count - len(selected_questions)
+        remaining_needed = question_count - len(selected_ids)
         if remaining_needed > 0:
-            picked_ids = {q.id for q in selected_questions}
-            remaining_pool = [q for q in available_questions if q.id not in picked_ids]
-            selected_questions.extend(random.sample(remaining_pool, min(len(remaining_pool), remaining_needed)))
+            picked_set = set(selected_ids)
+            remaining_pool = [r[0] for r in available_rows if r[0] not in picked_set]
+            selected_ids.extend(random.sample(remaining_pool, min(len(remaining_pool), remaining_needed)))
     else:
-        target_pool = [q for q in available_questions if q.difficulty == difficulty] if difficulty in ['easy', 'medium', 'hard'] else available_questions
+        target_pool = (
+            [r[0] for r in available_rows if r[1] == difficulty]
+            if difficulty in ['easy', 'medium', 'hard']
+            else [r[0] for r in available_rows]
+        )
         if len(target_pool) >= question_count:
-            selected_questions = random.sample(target_pool, question_count)
+            selected_ids = random.sample(target_pool, question_count)
         else:
-            selected_questions = list(target_pool)
-            needed = question_count - len(selected_questions)
-            picked_ids = {q.id for q in selected_questions}
-            rest_pool = [q for q in available_questions if q.id not in picked_ids]
-            selected_questions.extend(random.sample(rest_pool, min(len(rest_pool), needed)))
+            selected_ids = list(target_pool)
+            needed = question_count - len(selected_ids)
+            picked_set = set(selected_ids)
+            rest_pool = [r[0] for r in available_rows if r[0] not in picked_set]
+            selected_ids.extend(random.sample(rest_pool, min(len(rest_pool), needed)))
 
-    actual_count = len(selected_questions)
+    actual_count = len(selected_ids)
     score_per_question = round(total_score / actual_count, 2) if actual_count > 0 else 1.0
 
     # 3. Phân quyền Public / Private
@@ -299,6 +371,16 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
             status = 'published'
             is_public = True
 
+    pdf_url = data.get('pdf_url')
+    if pdf_url and isinstance(pdf_url, str) and pdf_url.startswith('data:'):
+        try:
+            from app.services import cloudinary_service
+            uploaded_url = cloudinary_service.upload_file(pdf_url, resource_type='raw', folder='studymath/exams')
+            if uploaded_url:
+                pdf_url = uploaded_url
+        except Exception:
+            pass
+
     exam = Exam(
         title=title,
         description=f"Đề thi gồm {actual_count} câu hỏi môn Toán lớp {grade}.",
@@ -310,16 +392,16 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
         created_by=user_id,
         is_public=is_public,
         status=status,
-        pdf_url=data.get('pdf_url'),
+        pdf_url=pdf_url,
         show_solution_mode=data.get('show_solution_mode', 'after_submit')
     )
     db.session.add(exam)
     db.session.flush()
 
-    for idx, q in enumerate(selected_questions, start=1):
+    for idx, qid in enumerate(selected_ids, start=1):
         eq = ExamQuestion(
             exam_id=exam.id,
-            question_id=q.id,
+            question_id=qid,
             order_index=idx,
             score=score_per_question
         )
@@ -330,7 +412,7 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
         _process_shared_emails(exam.id, shared_emails)
 
     db.session.commit()
-    return exam.to_dict(include_questions=True)
+    return exam.to_dict(include_questions=True, include_shares=True)
 
 
 def approve_exam(exam_id: int) -> dict:
@@ -342,7 +424,7 @@ def approve_exam(exam_id: int) -> dict:
     exam.status = 'published'
     exam.is_public = True
     db.session.commit()
-    return exam.to_dict()
+    return exam.to_dict(include_shares=True)
 
 
 def reject_exam(exam_id: int, reason: str = '') -> dict:
@@ -354,18 +436,21 @@ def reject_exam(exam_id: int, reason: str = '') -> dict:
     exam.status = 'rejected'
     exam.is_public = False
     db.session.commit()
-    return exam.to_dict()
+    return exam.to_dict(include_shares=True)
 
 
-def share_exam_with_emails(exam_id: int, emails_input) -> list:
-    """Giáo viên thêm email học sinh được chia sẻ đề thi Private"""
+def share_exam_with_emails(exam_id: int, emails_input, current_user: Optional[User] = None) -> list:
+    """Giáo viên thêm email học sinh được chia sẻ đề thi Private (có kiểm tra quyền sở hữu)"""
     exam = exam_repo.get_by_id(exam_id)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
 
-    added = _process_shared_emails(exam.id, emails_input)
+    if current_user and current_user.role != 'admin' and exam.created_by != current_user.id:
+        raise AppException("Bạn không có quyền chia sẻ đề thi của giáo viên khác.", status_code=403)
+
+    _process_shared_emails(exam.id, emails_input)
     db.session.commit()
-    return [s.email for s in exam.shares]
+    return [s.email for s in ExamShare.query.filter_by(exam_id=exam.id).all()]
 
 
 def remove_shared_email(exam_id: int, email: str, current_user: User) -> list:
@@ -480,6 +565,11 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                         existing_q.content = q_data['content'].strip()
                     if 'solution' in q_data:
                         existing_q.solution = q_data.get('solution', '').strip()
+                    if 'images' in q_data or 'image_url' in q_data:
+                        images_json, first_img_url, has_img = _normalize_question_images(q_data)
+                        existing_q.image_url = first_img_url
+                        existing_q.images_json = images_json
+                        existing_q.has_image = has_img
                     if 'solution_image_url' in q_data:
                         existing_q.solution_image_url = q_data.get('solution_image_url')
                     if q_data.get('options'):
@@ -489,6 +579,7 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                                 question_id=existing_q.id,
                                 label=opt.get('label', 'A'),
                                 content=opt.get('content', '').strip(),
+                                image_url=opt.get('image_url') or None,
                                 is_correct=bool(opt.get('is_correct', False))
                             )
                             db.session.add(new_opt)
@@ -504,10 +595,14 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                 # Tạo câu hỏi mới
                 q_options = q_data.get('options', [])
                 q_type = q_data.get('type') or ('single' if q_options else 'essay')
+                images_json, first_img_url, has_img = _normalize_question_images(q_data)
 
                 new_q = Question(
                     content=q_data.get('content').strip(),
                     solution=q_data.get('solution', '').strip(),
+                    image_url=first_img_url,
+                    images_json=images_json,
+                    has_image=has_img,
                     solution_image_url=q_data.get('solution_image_url'),
                     type=q_type,
                     difficulty=q_data.get('difficulty', exam.difficulty or 'medium'),
@@ -522,6 +617,7 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                         question_id=new_q.id,
                         label=opt.get('label', 'A'),
                         content=opt.get('content', '').strip(),
+                        image_url=opt.get('image_url') or None,
                         is_correct=bool(opt.get('is_correct', False))
                     )
                     db.session.add(new_opt)
@@ -538,28 +634,95 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
     return exam.to_dict(include_questions=True, include_correct=True)
 
 
-def delete_exam(exam_id: int) -> bool:
+def delete_exam(exam_id: int, current_user: Optional[User] = None) -> bool:
+    exam = exam_repo.get_by_id(exam_id, eager_questions=True)
+    if not exam:
+        raise AppException(ErrorCode.EXAM_NOT_FOUND)
+
+    if current_user and current_user.role != 'admin' and exam.created_by != current_user.id:
+        raise AppException("Bạn không có quyền xóa đề thi của giáo viên/quản trị viên khác.", status_code=403)
+
+    # Thu thập các URL ảnh / PDF chỉ thuộc riêng đề thi này để dọn dẹp trên Cloudinary
+    urls_to_delete = set()
+    if exam.pdf_url and 'res.cloudinary.com' in exam.pdf_url:
+        other_pdf_count = Exam.query.filter(
+            Exam.id != exam.id,
+            Exam.is_deleted == False,
+            Exam.pdf_url == exam.pdf_url
+        ).count()
+        if other_pdf_count == 0:
+            urls_to_delete.add(exam.pdf_url)
+
+    for eq in exam.questions:
+        q = eq.question
+        if not q:
+            continue
+        other_q_count = (
+            db.session.query(ExamQuestion)
+            .join(Exam, ExamQuestion.exam_id == Exam.id)
+            .filter(
+                ExamQuestion.question_id == q.id,
+                Exam.id != exam.id,
+                Exam.is_deleted == False
+            )
+            .count()
+        )
+        if other_q_count == 0:
+            if q.image_url:
+                urls_to_delete.add(q.image_url)
+            for img in q.get_images():
+                if img.get('url'):
+                    urls_to_delete.add(img['url'])
+            if q.solution_image_url:
+                urls_to_delete.add(q.solution_image_url)
+            for opt in q.options:
+                if opt.image_url:
+                    urls_to_delete.add(opt.image_url)
+
     success = exam_repo.delete_by_id(exam_id)
     if not success:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
+
+    if urls_to_delete:
+        from app.services import cloudinary_service
+        for url in urls_to_delete:
+            cloudinary_service.delete_file_by_url(url)
+
     return True
 
 
-def toggle_publish_exam(exam_id: int) -> dict:
+def toggle_publish_exam(exam_id: int, current_user: Optional[User] = None) -> dict:
     exam = exam_repo.get_by_id(exam_id)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
 
-    exam.is_public = not exam.is_public
-    exam.status = 'published' if exam.is_public else 'draft'
+    if current_user and current_user.role != 'admin' and exam.created_by != current_user.id:
+        raise AppException("Bạn không có quyền thay đổi trạng thái xuất bản của đề thi này.", status_code=403)
+
+    if exam.is_public:
+        exam.is_public = False
+        exam.status = 'private'
+    else:
+        # Giáo viên bật công khai phải chờ Quản trị viên duyệt (không được tự vượt quyền lên 'published')
+        if current_user and current_user.role == 'teacher':
+            exam.is_public = False
+            exam.status = 'pending_review'
+        else:
+            exam.is_public = True
+            exam.status = 'published'
+
     db.session.commit()
-    return exam.to_dict()
+    return exam.to_dict(include_shares=True)
 
 
 def start_exam(exam_id: int, user_id: int) -> dict:
-    exam = exam_repo.get_by_id(exam_id)
+    exam = exam_repo.get_by_id(exam_id, eager_questions=True)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
+
+    user = user_repo.get_by_id(user_id)
+    if not _can_access_exam(exam, user):
+        raise AppException("Bạn không có quyền làm đề thi này.", status_code=403)
 
     sub = Submission.query.filter_by(exam_id=exam.id, student_id=user_id, status='in_progress').first()
     if not sub:
@@ -580,9 +743,13 @@ def start_exam(exam_id: int, user_id: int) -> dict:
 
 def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: Optional[str] = None) -> dict:
     answers_map = answers_map or {}
-    exam = exam_repo.get_by_id(exam_id)
+    exam = exam_repo.get_by_id(exam_id, eager_questions=True)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
+
+    user = user_repo.get_by_id(user_id)
+    if not _can_access_exam(exam, user):
+        raise AppException("Bạn không có quyền nộp bài cho đề thi này.", status_code=403)
 
     sub = Submission.query.filter_by(exam_id=exam.id, student_id=user_id, status='in_progress').first()
     if not sub:
@@ -617,8 +784,15 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
             'message': 'Đã nộp bài giải PDF thành công!'
         }
 
+    existing_ans_map = {
+        sa.question_id: sa
+        for sa in SubmissionAnswer.query.filter_by(submission_id=sub.id).all()
+    }
+
     for eq in exam.questions:
         q = eq.question
+        if not q:
+            continue
         user_ans = str(answers_map.get(str(q.id)) or answers_map.get(q.id) or '').strip()
 
         # Kiểm tra nếu là câu hỏi tự luận
@@ -635,7 +809,7 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
                 correct_count += 1
             q_score = eq.score if is_correct else 0.0
 
-        ans_record = SubmissionAnswer.query.filter_by(submission_id=sub.id, question_id=q.id).first()
+        ans_record = existing_ans_map.get(q.id)
         if not ans_record:
             ans_record = SubmissionAnswer(
                 submission_id=sub.id,
@@ -658,16 +832,16 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
 
     db.session.commit()
 
-    user = user_repo.get_by_id(user_id)
+    try:
+        from app.services import streak_service
+        streak_service.record_study_activity(user_id, activity_type='exam')
+    except Exception:
+        pass
+
     review_data = None
     try:
         from app.services import assignment_service
         review_data = assignment_service.get_submission_detail(sub.id, user)
-        # Nếu giáo viên cài đặt "never" (Không hiển thị đáp án), ẩn đáp án đúng và lời giải
-        if exam.show_solution_mode == 'never' and review_data and 'questions' in review_data:
-            for q_rev in review_data['questions']:
-                q_rev['correct_answer'] = None
-                q_rev['solution'] = None
     except Exception:
         pass
 
@@ -680,3 +854,147 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
         'review': review_data,
         'show_solution_mode': exam.show_solution_mode or 'after_submit'
     }
+
+
+def get_shared_exams_with_students(current_user: User) -> List[dict]:
+    """
+    Lấy danh sách các đề thi được giáo viên chia sẻ trực tiếp (ExamShare),
+    kèm thông tin đề thi và học sinh được chia sẻ (Batch-loaded chống N+1 queries).
+    """
+    if not current_user:
+        raise AppException("Yêu cầu đăng nhập.", status_code=401)
+
+    is_admin = current_user.role == 'admin'
+
+    subquery = select(ExamShare.exam_id).distinct()
+    stmt = (
+        select(Exam)
+        .options(
+            joinedload(Exam.author),
+            selectinload(Exam.questions),
+            selectinload(Exam.shares).joinedload(ExamShare.student).selectinload(User.classes),
+        )
+        .where(
+            Exam.deleted_at.is_(None),
+            Exam.id.in_(subquery)
+        )
+    )
+
+    if not is_admin:
+        stmt = stmt.where(Exam.created_by == current_user.id)
+
+    stmt = stmt.order_by(Exam.updated_at.desc())
+    exams = list(db.session.scalars(stmt).unique().all())
+    if not exams:
+        return []
+
+    exam_ids = [e.id for e in exams]
+
+    # Liên kết các share chưa có student_id qua email trong 1 query batch
+    missing_emails = {
+        s.email.strip().lower()
+        for e in exams
+        for s in e.shares
+        if not s.student and s.email
+    }
+    email_user_map = {}
+    if missing_emails:
+        matched_users = (
+            User.query.options(selectinload(User.classes))
+            .filter(User.email.in_(missing_emails))
+            .all()
+        )
+        email_user_map = {u.email.lower(): u for u in matched_users}
+
+    all_student_ids = set()
+    dirty_shares = False
+    for exam in exams:
+        for share in exam.shares:
+            st = share.student
+            if not st and share.email:
+                st = email_user_map.get(share.email.strip().lower())
+                if st:
+                    share.student_id = st.id
+                    share.student = st
+                    dirty_shares = True
+            if st:
+                all_student_ids.add(st.id)
+
+    # Batch load bài nộp mới nhất cho từng cặp (exam_id, student_id)
+    latest_sub_map = {}
+    if exam_ids and all_student_ids:
+        all_subs = (
+            Submission.query
+            .filter(
+                Submission.exam_id.in_(exam_ids),
+                Submission.student_id.in_(all_student_ids)
+            )
+            .order_by(Submission.id.asc())
+            .all()
+        )
+        for s in all_subs:
+            latest_sub_map[(s.exam_id, s.student_id)] = s
+
+    result = []
+    for exam in exams:
+        exam_dict = exam.to_dict(include_shares=True)
+        sorted_shares = sorted(
+            exam.shares,
+            key=lambda sh: sh.shared_at or datetime.min,
+            reverse=True
+        )
+
+        shared_students = []
+        submitted_count = 0
+        graded_count = 0
+        total_score_sum = 0.0
+
+        for share in sorted_shares:
+            student = share.student
+            student_info = {
+                'share_id': share.id,
+                'email': share.email,
+                'shared_at': share.shared_at.strftime('%Y-%m-%d %H:%M') if share.shared_at else None,
+                'student_id': student.id if student else None,
+                'student_name': student.name if student else 'Chưa đăng ký tài khoản',
+                'student_avatar': student.avatar if student else None,
+                'classes': [c.name for c in student.classes] if student and hasattr(student, 'classes') else [],
+                'submission': None
+            }
+
+            if student:
+                sub = latest_sub_map.get((exam.id, student.id))
+                if sub:
+                    has_sub = sub.status in ['submitted', 'graded']
+                    if has_sub:
+                        submitted_count += 1
+                    if sub.status == 'graded' and sub.score is not None:
+                        graded_count += 1
+                        total_score_sum += sub.score
+
+                    student_info['submission'] = {
+                        'id': sub.id,
+                        'status': sub.status,
+                        'score': sub.score,
+                        'submitted_at': sub.submitted_at.strftime('%Y-%m-%d %H:%M') if sub.submitted_at else None,
+                        'is_late': sub.is_late
+                    }
+
+            shared_students.append(student_info)
+
+        exam_dict['shared_students'] = shared_students
+        exam_dict['total_shared'] = len(shared_students)
+        exam_dict['submitted_count'] = submitted_count
+        exam_dict['graded_count'] = graded_count
+        exam_dict['average_score'] = round(total_score_sum / graded_count, 1) if graded_count > 0 else None
+
+        result.append(exam_dict)
+
+    if dirty_shares:
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    return result
+

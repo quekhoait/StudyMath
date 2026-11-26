@@ -38,46 +38,12 @@ export default function AdminQuestionsPage() {
   const [correctOption, setCorrectOption] = useState('A')
   const [solution, setSolution] = useState('')
 
-  const mockQuestions = [
-    {
-      id: 1,
-      grade: 9,
-      type: 'single',
-      difficulty: 'medium',
-      content: 'Cho phương trình $x^2 - 2(m-1)x + m^2 - 3 = 0$. Tìm tất cả các giá trị của $m$ để phương trình có hai nghiệm phân biệt.',
-      options: [
-        { label: 'A', content: '$m < 2$', is_correct: true },
-        { label: 'B', content: '$m > 2$', is_correct: false },
-        { label: 'C', content: '$m = 2$', is_correct: false },
-        { label: 'D', content: 'Không có $m$', is_correct: false },
-      ],
-      solution: 'Phương trình có hai nghiệm phân biệt $\\iff \\Delta\' > 0 \\iff (m-1)^2 - (m^2-3) > 0 \\iff -2m + 4 > 0 \\iff m < 2$.',
-    },
-    {
-      id: 2,
-      grade: 8,
-      type: 'single',
-      difficulty: 'easy',
-      content: 'Khai triển hằng đẳng thức $(a + b)^2$ ta được kết quả là:',
-      options: [
-        { label: 'A', content: '$a^2 + 2ab + b^2$', is_correct: true },
-        { label: 'B', content: '$a^2 - 2ab + b^2$', is_correct: false },
-        { label: 'C', content: '$a^2 + b^2$', is_correct: false },
-        { label: 'D', content: '$a^2 + ab + b^2$', is_correct: false },
-      ],
-      solution: 'Theo hằng đẳng thức bình phương của một tổng: $(a+b)^2 = a^2 + 2ab + b^2$.',
-    },
-  ]
-
   useEffect(() => {
     apiClient.get('/questions').then((res) => {
-      if (res.data?.data?.length > 0) {
-        setQuestions(res.data.data)
-      } else {
-        setQuestions(mockQuestions)
-      }
+      const qList = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
+      setQuestions(qList)
     }).catch(() => {
-      setQuestions(mockQuestions)
+      setQuestions([])
     })
   }, [])
 

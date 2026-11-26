@@ -1,9 +1,21 @@
 'use client'
 
-import React, { useEffect, useRef } from 'react'
+import React, { memo, useEffect, useRef } from 'react'
 
-// Dynamically import katex to avoid SSR issues
+// Lazy-load katex một lần duy nhất toàn cục để tránh chi phí import lặp lại
 let katex: any = null
+let katexLoadingPromise: Promise<any> | null = null
+
+async function getKatex() {
+  if (katex) return katex
+  if (!katexLoadingPromise) {
+    katexLoadingPromise = import('katex').then((mod) => {
+      katex = mod.default
+      return katex
+    })
+  }
+  return katexLoadingPromise
+}
 
 interface KaTeXRendererProps {
   content: string
@@ -12,63 +24,55 @@ interface KaTeXRendererProps {
 }
 
 /**
- * Render nội dung với công thức LaTeX dùng KaTeX.
- * Hỗ trợ:
- * - Inline math: $...$
- * - Block math: $$...$$
- * - Text thường
+ * Render nội dung với công thức LaTeX dùng KaTeX (được bọc `memo` chống re-render thừa khi đồng hồ đếm ngược chạy).
  */
-export function KaTeXRenderer({ content, className = '', displayMode = false }: KaTeXRendererProps) {
+export const KaTeXRenderer = memo(function KaTeXRenderer({
+  content,
+  className = '',
+}: KaTeXRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    // Load KaTeX CSS
-    if (!document.querySelector('link[href*="katex"]')) {
-      const link = document.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css'
-      document.head.appendChild(link)
+    let cancelled = false
+
+    const renderContent = async () => {
+      if (!containerRef.current) return
+
+      try {
+        const katexLib = await getKatex()
+        if (cancelled || !containerRef.current) return
+
+        const html = parseAndRenderMath(content)
+        containerRef.current.innerHTML = html
+
+        const mathElements = containerRef.current.querySelectorAll('.math-inline, .math-block')
+        mathElements.forEach((el) => {
+          const latex = el.getAttribute('data-latex') || ''
+          const isBlock = el.classList.contains('math-block')
+
+          try {
+            katexLib.render(latex, el as HTMLElement, {
+              displayMode: isBlock,
+              throwOnError: false,
+              output: 'html',
+              trust: false,
+            })
+          } catch {
+            el.textContent = latex
+          }
+        })
+      } catch {
+        if (!cancelled && containerRef.current) {
+          containerRef.current.textContent = content
+        }
+      }
     }
 
     renderContent()
-  }, [content])
-
-  const renderContent = async () => {
-    if (!containerRef.current) return
-
-    try {
-      // Lazy load katex
-      if (!katex) {
-        katex = (await import('katex')).default
-      }
-
-      // Parse và render nội dung với LaTeX
-      const html = parseAndRenderMath(content)
-      containerRef.current.innerHTML = html
-
-      // Render các công thức chưa render
-      const mathElements = containerRef.current.querySelectorAll('.math-inline, .math-block')
-      mathElements.forEach((el) => {
-        const latex = el.getAttribute('data-latex') || ''
-        const isBlock = el.classList.contains('math-block')
-
-        try {
-          katex.render(latex, el as HTMLElement, {
-            displayMode: isBlock,
-            throwOnError: false,
-            output: 'html',
-            trust: false,
-          })
-        } catch (e) {
-          el.textContent = latex
-        }
-      })
-    } catch (err) {
-      if (containerRef.current) {
-        containerRef.current.textContent = content
-      }
+    return () => {
+      cancelled = true
     }
-  }
+  }, [content])
 
   return (
     <div
@@ -76,7 +80,7 @@ export function KaTeXRenderer({ content, className = '', displayMode = false }: 
       className={`katex-content ${className}`}
     />
   )
-}
+})
 
 /**
  * Parse nội dung văn bản để tìm các công thức LaTeX.
@@ -140,7 +144,7 @@ function escapeAttr(str: string): string {
 /**
  * Component đơn giản hơn chỉ render một công thức LaTeX.
  */
-export function MathFormula({
+export const MathFormula = memo(function MathFormula({
   formula,
   block = false,
   className = '',
@@ -153,16 +157,17 @@ export function MathFormula({
 
   useEffect(() => {
     if (!ref.current) return
+    let cancelled = false
 
     const render = async () => {
-      if (!katex) {
-        katex = (await import('katex')).default
-      }
+      const katexLib = await getKatex()
+      if (cancelled || !ref.current) return
       try {
-        katex.render(formula, ref.current!, {
+        katexLib.render(formula, ref.current, {
           displayMode: block,
           throwOnError: false,
           output: 'html',
+          trust: false,
         })
       } catch {
         if (ref.current) ref.current.textContent = formula
@@ -170,8 +175,11 @@ export function MathFormula({
     }
 
     render()
+    return () => {
+      cancelled = true
+    }
   }, [formula, block])
 
   return <span ref={ref} className={className} />
-}
+})
 

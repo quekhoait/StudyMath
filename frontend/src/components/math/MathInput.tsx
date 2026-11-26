@@ -47,12 +47,16 @@ export const MathInput = forwardRef<HTMLInputElement, MathInputProps>(
     }
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
-      openKeyboard(e.target, handleValueChange)
+      if (isOpen) {
+        openKeyboard(e.target, handleValueChange)
+      }
       if (onFocus) onFocus(e)
     }
 
     const handleClick = (e: React.MouseEvent<HTMLInputElement>) => {
-      openKeyboard(e.currentTarget, handleValueChange)
+      if (isOpen) {
+        openKeyboard(e.currentTarget, handleValueChange)
+      }
       if (onClick) onClick(e)
     }
 
@@ -71,7 +75,7 @@ export const MathInput = forwardRef<HTMLInputElement, MathInputProps>(
             onClick={handleClick}
             placeholder={placeholder}
             className={`${className} ${showMathButton ? 'pr-8' : ''} transition-all ${
-              isCurrentActive ? 'border-indigo-500 ring-2 ring-indigo-100' : ''
+              isCurrentActive ? 'border-indigo-500 ring-2 ring-indigo-100 dark:ring-neutral-800' : ''
             }`}
             {...props}
           />
@@ -86,7 +90,9 @@ export const MathInput = forwardRef<HTMLInputElement, MathInputProps>(
                 }
               }}
               className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded transition-colors ${
-                isCurrentActive ? 'text-indigo-600 bg-indigo-50' : 'text-slate-400 hover:text-indigo-600'
+                isCurrentActive
+                  ? 'text-indigo-600 dark:text-orange-400 bg-indigo-50 dark:bg-neutral-800'
+                  : 'text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-orange-400'
               }`}
               title="Bật bàn phím ảo Toán học"
             >
@@ -97,9 +103,9 @@ export const MathInput = forwardRef<HTMLInputElement, MathInputProps>(
 
         {/* HIỂN THỊ TRỰC QUAN KATEX TRỰC TIẾP DƯỚI Ô NHẬP */}
         {hasMath && showInlinePreview && (
-          <div className="px-2.5 py-1 bg-gradient-to-r from-indigo-50/90 to-blue-50/70 border border-indigo-200 rounded-md text-xs text-slate-900 flex items-center gap-1.5 shadow-2xs animate-in fade-in-50 duration-150">
-            <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Sparkles className="w-2.5 h-2.5 text-indigo-600" />
+          <div className="px-2.5 py-1 bg-gradient-to-r from-indigo-50/90 to-blue-50/70 dark:from-neutral-900 dark:to-neutral-900 border border-indigo-200 dark:border-neutral-800 rounded-md text-xs text-slate-900 dark:text-neutral-100 flex items-center gap-1.5 shadow-2xs animate-in fade-in-50 duration-150">
+            <span className="text-[10px] font-bold text-indigo-700 dark:text-orange-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
+              <Sparkles className="w-2.5 h-2.5 text-indigo-600 dark:text-orange-400" />
               KaTeX:
             </span>
             <div className="overflow-x-auto py-0.5 font-medium leading-relaxed">

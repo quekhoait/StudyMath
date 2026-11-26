@@ -29,10 +29,12 @@ export const ROUTES = {
 export const PROTECTED_ROUTES = [
   '/dashboard',
   '/exams',
+  '/shared-exams',
   '/assignments',
   '/statistics',
   '/ai-tutor',
   '/practice',
+  '/profile',
 ]
 
 export const ADMIN_ROUTES = ['/admin']

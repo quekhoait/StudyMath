@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import {
   X,
@@ -10,9 +10,12 @@ import {
   Maximize2,
   Minimize2,
   Eye,
+  GripHorizontal,
+  Box,
 } from 'lucide-react'
 import { useMathKeyboard } from './MathKeyboardContext'
 import { KaTeXRenderer } from './KaTeXRenderer'
+import { SpatialGeometry3D } from './SpatialGeometry3D'
 
 interface MathKey {
   id: string
@@ -41,9 +44,81 @@ export function MathVirtualKeyboard() {
   const [showPreview, setShowPreview] = useState(true)
   const [mounted, setMounted] = useState(false)
 
+  // Kích thước hình vuông nhỏ gọn (440x440) và vị trí kéo thả tự do
+  const BOX_SIZE = 440
+  const MIN_WIDTH = 290
+  const MIN_HEIGHT = 42
+  const [pos, setPos] = useState<{ x: number; y: number }>({ x: 24, y: 24 })
+  const dragStateRef = useRef<{
+    dragging: boolean
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+  }>({ dragging: false, startX: 0, startY: 0, origX: 24, origY: 24 })
+
+  const clampPos = (x: number, y: number, minimized = isMinimized) => {
+    if (typeof window === 'undefined') return { x, y }
+    const w = Math.min(minimized ? MIN_WIDTH : BOX_SIZE, window.innerWidth - 16)
+    const h = Math.min(minimized ? MIN_HEIGHT : BOX_SIZE, window.innerHeight - 16)
+    return {
+      x: Math.max(8, Math.min(x, window.innerWidth - w - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - h - 8)),
+    }
+  }
+
   useEffect(() => {
     setMounted(true)
+    if (typeof window !== 'undefined') {
+      const w = Math.min(BOX_SIZE, window.innerWidth - 16)
+      const h = Math.min(BOX_SIZE, window.innerHeight - 16)
+      setPos({
+        x: Math.max(8, window.innerWidth - w - 24),
+        y: Math.max(8, window.innerHeight - h - 24),
+      })
+    }
   }, [])
+
+  useEffect(() => {
+    const handleResize = () => {
+      setPos((prev) => clampPos(prev.x, prev.y, isMinimized))
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [isMinimized])
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!dragStateRef.current.dragging) return
+      const dx = e.clientX - dragStateRef.current.startX
+      const dy = e.clientY - dragStateRef.current.startY
+      setPos(clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy))
+    }
+    const handlePointerUp = () => {
+      dragStateRef.current.dragging = false
+    }
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', handlePointerUp)
+    window.addEventListener('pointercancel', handlePointerUp)
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerUp)
+    }
+  }, [isMinimized])
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Chỉ bắt đầu kéo khi nhấn trực tiếp vào vùng header (không phải nút bấm con)
+    if ((e.target as HTMLElement).closest('button')) return
+    e.preventDefault()
+    dragStateRef.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pos.x,
+      origY: pos.y,
+    }
+  }
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -323,12 +398,13 @@ export function MathVirtualKeyboard() {
   ]
 
   const tabs = [
-    { id: 'algebra', title: 'Đại số & Phân số', icon: '📐', keys: algebraKeys },
-    { id: 'operators', title: 'Phép tính & So sánh', icon: '➕', keys: operatorKeys },
-    { id: 'geometry', title: 'Hình học & Góc', icon: '📐', keys: geometryKeys },
-    { id: 'system', title: 'Hệ phương trình', icon: '🔢', keys: systemKeys },
-    { id: 'sets', title: 'Tập hợp & Logic', icon: '🎯', keys: setKeys },
-    { id: 'greek', title: 'Ký tự Hy Lạp', icon: '𝛂', keys: greekKeys },
+    { id: 'algebra', title: 'Đại số', icon: '📐', keys: algebraKeys },
+    { id: 'operators', title: 'Phép tính', icon: '➕', keys: operatorKeys },
+    { id: 'geometry', title: 'Hình học', icon: '📏', keys: geometryKeys },
+    { id: 'spatial3d', title: 'Hình 2D/3D', icon: '🧊', keys: [] as MathKey[] },
+    { id: 'system', title: 'Hệ PT', icon: '🔢', keys: systemKeys },
+    { id: 'sets', title: 'Tập hợp', icon: '🎯', keys: setKeys },
+    { id: 'greek', title: 'Hy Lạp', icon: '𝛂', keys: greekKeys },
   ]
 
   const currentTabObj = tabs.find((t) => t.id === activeTab) || tabs[0]
@@ -336,214 +412,233 @@ export function MathVirtualKeyboard() {
   return createPortal(
     <div
       data-math-keyboard="true"
-      className="math-virtual-keyboard fixed bottom-0 left-0 right-0 z-[99999] pointer-events-auto bg-white/95 backdrop-blur-md border-t-2 border-indigo-600 shadow-[0_-10px_40px_rgba(0,0,0,0.35)] transition-all duration-300 ease-in-out select-none"
-      style={{ maxHeight: isMinimized ? '44px' : '400px', pointerEvents: 'auto' }}
+      className="math-virtual-keyboard fixed z-[99999] pointer-events-auto bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border-2 border-indigo-500/80 dark:border-neutral-700 rounded-2xl shadow-[0_14px_42px_rgba(0,0,0,0.35)] flex flex-col overflow-hidden select-none"
+      style={{
+        left: `${pos.x}px`,
+        top: `${pos.y}px`,
+        width: isMinimized ? '290px' : 'min(440px, calc(100vw - 16px))',
+        height: isMinimized ? '42px' : 'min(440px, calc(100vh - 16px))',
+        pointerEvents: 'auto',
+      }}
     >
-      {/* THANH TIÊU ĐỀ & TABS CÔNG CỤ */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white select-none">
-        <div className="flex items-center gap-2 overflow-x-auto py-0.5 scrollbar-none">
-          <span className="text-xs font-bold text-amber-400 flex items-center gap-1 shrink-0 mr-1">
+      {/* THANH TIÊU ĐỀ KÉO THẢ TỰ DO */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        className="flex items-center justify-between px-2.5 h-[40px] shrink-0 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 dark:from-neutral-950 dark:via-neutral-900 dark:to-neutral-950 text-white cursor-grab active:cursor-grabbing touch-none select-none"
+        title="Giữ chuột để kéo bàn phím tới bất kỳ vị trí nào"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <GripHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="text-xs font-bold text-amber-400 truncate">
             ⌨️ Bàn phím Toán
           </span>
+        </div>
 
+        {/* NÚT THAO TÁC NHANH VÀ ĐÓNG */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insertLatex('$', 1, '$', '$')}
+            className="px-1.5 py-0.5 text-[11px] bg-indigo-500/30 hover:bg-indigo-500 text-indigo-200 hover:text-white rounded border border-indigo-400/40 font-mono font-bold transition-all cursor-pointer"
+            title="Bọc công thức $...$"
+          >
+            $...$
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setShowPreview(!showPreview)}
+            className={`p-1 rounded text-xs transition-colors cursor-pointer ${
+              showPreview ? 'text-amber-400 bg-white/10' : 'text-slate-400 hover:text-white'
+            }`}
+            title="Bật/tắt xem trước KaTeX"
+          >
+            <Eye className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const nextMin = !isMinimized
+              setIsMinimized(nextMin)
+              setPos((prev) => clampPos(prev.x, prev.y, nextMin))
+            }}
+            className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer"
+            title={isMinimized ? 'Mở rộng bàn phím' : 'Thu gọn bàn phím'}
+          >
+            {isMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={closeKeyboard}
+            className="p-1 text-slate-300 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors cursor-pointer"
+            title="Đóng bàn phím ảo (ESC)"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* THANH TABS DANH MỤC NHỎ GỌN */}
+      {!isMinimized && (
+        <div className="flex items-center gap-1 px-2 py-1.5 bg-slate-900/95 dark:bg-neutral-950 border-t border-white/10 overflow-x-auto scrollbar-none shrink-0">
           {tabs.map((tab) => {
             const isActive = tab.id === activeTab
             return (
               <button
                 key={tab.id}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1 ${
+                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${
                   isActive
-                    ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400 font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10'
+                    ? 'bg-indigo-600 dark:bg-orange-600 text-white shadow-xs font-semibold'
+                    : 'text-slate-300 dark:text-neutral-400 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <span>{tab.icon}</span>
+                {tab.id === 'spatial3d' ? <Box className="w-3 h-3" /> : <span>{tab.icon}</span>}
                 <span>{tab.title}</span>
               </button>
             )
           })}
         </div>
+      )}
 
-        {/* NÚT THAO TÁC NHANH VÀ ĐÓNG */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-2">
-          {/* Nút bọc inline $...$ */}
-          <button
-            type="button"
-            onClick={() => insertLatex('$', 1, '$', '$')}
-            className="px-2 py-0.5 text-xs bg-indigo-500/30 hover:bg-indigo-500 text-indigo-200 hover:text-white rounded border border-indigo-400/40 font-mono font-bold transition-all"
-            title="Bọc công thức $...$"
-          >
-            $...$
-          </button>
-
-          {/* Bật/tắt xem trước */}
-          <button
-            type="button"
-            onClick={() => setShowPreview(!showPreview)}
-            className={`p-1 rounded text-xs transition-colors ${
-              showPreview ? 'text-amber-400 bg-white/10' : 'text-slate-400 hover:text-white'
-            }`}
-            title="Xem trước kết quả KaTeX"
-          >
-            <Eye className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Thu nhỏ/Phóng to */}
-          <button
-            type="button"
-            onClick={() => setIsMinimized(!isMinimized)}
-            className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded transition-colors"
-            title={isMinimized ? 'Mở rộng bàn phím' : 'Thu nhỏ bàn phím'}
-          >
-            {isMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
-          </button>
-
-          {/* Nút đóng */}
-          <button
-            type="button"
-            onClick={closeKeyboard}
-            className="p-1 text-slate-300 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors ml-1"
-            title="Đóng bàn phím ảo (ESC)"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* THANH XEM TRƯỚC KATEX TRỰC TIẾP TO RÕ TRÊN ĐỈNH BÀN PHÍM */}
-      {!isMinimized && showPreview && (
-        <div className="px-3 sm:px-4 py-2 bg-gradient-to-r from-indigo-100/90 via-blue-50 to-indigo-50 border-b border-indigo-200 flex items-center gap-2.5 shadow-2xs">
-          <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider shrink-0 flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-md border border-indigo-200 shadow-2xs">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-600 animate-pulse" />
-            Hiển thị KaTeX:
-          </span>
-          <div className="overflow-x-auto text-slate-900 font-medium py-1 px-3 bg-white rounded-lg border border-indigo-200/80 flex-1 min-h-[36px] flex items-center text-sm sm:text-base shadow-2xs">
+      {/* THANH XEM TRƯỚC KATEX GỌN NHẸ */}
+      {!isMinimized && showPreview && activeTab !== 'spatial3d' && (
+        <div className="px-2.5 py-1.5 bg-indigo-50/90 dark:bg-neutral-900 border-b border-indigo-200 dark:border-neutral-800 flex items-center gap-2 shrink-0">
+          <Sparkles className="w-3 h-3 text-indigo-600 dark:text-orange-400 shrink-0" />
+          <div className="overflow-x-auto text-slate-900 dark:text-neutral-100 font-medium px-2 py-0.5 bg-white dark:bg-neutral-950 rounded-md border border-indigo-200/80 dark:border-neutral-800 flex-1 min-h-[26px] flex items-center text-xs">
             {currentValue ? (
               <KaTeXRenderer content={currentValue} />
             ) : (
-              <span className="text-slate-400 italic text-xs">
-                Chưa có nội dung. Bấm các phím toán học bên dưới để chèn và xem trước ngay lập tức...
+              <span className="text-slate-400 dark:text-neutral-500 italic text-[11px] truncate">
+                Xem trước công thức KaTeX...
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* NỘI DUNG CHÍNH: LƯỚI PHÍM TOÁN + BÀN PHÍM SỐ */}
+      {/* NỘI DUNG CHÍNH BÊN TRONG KHUNG VUÔNG */}
       {!isMinimized && (
-        <div className="p-2 sm:p-3 bg-slate-100 flex flex-col md:flex-row gap-3">
-          {/* CỘT TRÁI: LƯỚI PHÍM TOÁN (Click là chèn thẳng vào ô input ngay lập tức!) */}
-          <div className="flex-1 flex flex-col gap-2">
-            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-1.5 max-h-48 overflow-y-auto p-1 bg-white rounded-xl border border-slate-200 shadow-inner">
-              {currentTabObj.keys.map((key) => (
-                <button
-                  key={key.id}
-                  type="button"
-                  onMouseDown={(e) => {
-                    // Ngăn textarea bị mất focus khi click chuột
-                    e.preventDefault()
-                  }}
-                  onClick={() => {
-                    insertLatex(key.insert, key.cursorOffset, key.wrapPrefix, key.wrapSuffix, key.selectLength)
-                  }}
-                  className="h-11 sm:h-12 flex flex-col items-center justify-center p-1 rounded-lg border border-slate-200 bg-gradient-to-b from-white to-slate-50 hover:from-indigo-50 hover:to-indigo-100 hover:border-indigo-400 active:scale-95 text-slate-800 transition-all shadow-xs group cursor-pointer pointer-events-auto"
-                  title={key.description || key.label}
-                >
-                  <div className="pointer-events-none scale-90 sm:scale-95">
-                    <KaTeXRenderer content={`$${key.label}$`} />
-                  </div>
-                  {key.description && (
-                    <span className="text-[9px] text-slate-400 group-hover:text-indigo-600 truncate max-w-full px-0.5 pointer-events-none">
-                      {key.description}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="flex-1 min-h-0 p-2 bg-slate-100 dark:bg-neutral-950/60 flex flex-col gap-2 overflow-hidden">
+          {activeTab === 'spatial3d' ? (
+            <SpatialGeometry3D onInsertLatex={(latex) => insertLatex(latex)} />
+          ) : (
+            <>
+              {/* LƯỚI PHÍM TOÁN HỌC */}
+              <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-4 gap-1 p-1.5 bg-white dark:bg-neutral-900 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-inner content-start">
+                {currentTabObj.keys.map((key) => (
+                  <button
+                    key={key.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      insertLatex(key.insert, key.cursorOffset, key.wrapPrefix, key.wrapSuffix, key.selectLength)
+                    }}
+                    className="h-11 flex flex-col items-center justify-center p-1 rounded-lg border border-slate-200 dark:border-neutral-800 bg-gradient-to-b from-white to-slate-50 dark:from-neutral-800 dark:to-neutral-900 hover:from-indigo-50 hover:to-indigo-100 dark:hover:from-neutral-700 dark:hover:to-neutral-800 hover:border-indigo-400 dark:hover:border-orange-500 active:scale-95 text-slate-800 dark:text-neutral-100 transition-all shadow-2xs group cursor-pointer pointer-events-auto"
+                    title={key.description || key.label}
+                  >
+                    <div className="pointer-events-none scale-85">
+                      <KaTeXRenderer content={`$${key.label}$`} />
+                    </div>
+                    {key.description && (
+                      <span className="text-[9px] text-slate-400 dark:text-neutral-400 group-hover:text-indigo-600 dark:group-hover:text-orange-400 truncate max-w-full px-0.5 pointer-events-none leading-tight">
+                        {key.description}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
 
-          {/* CỘT PHẢI: BÀN PHÍM SỐ & BIẾN NHANH (NUMPAD & VARIABLES) */}
-          <div className="w-full md:w-56 shrink-0 flex flex-col gap-1.5 bg-white p-2 rounded-xl border border-slate-200 shadow-inner">
-            {/* Hàng biến số nhanh: x, y, z, a, b, c */}
-            <div className="grid grid-cols-6 gap-1">
-              {['x', 'y', 'z', 'a', 'b', 'c'].map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertLatex(v)}
-                  className="h-8 rounded bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 font-serif italic text-xs font-bold border border-slate-200 transition-all active:scale-95 text-slate-700 cursor-pointer pointer-events-auto"
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
+              {/* BÀN PHÍM SỐ & BIẾN NHANH GỌN BÊN DƯỚI */}
+              <div className="shrink-0 flex flex-col gap-1 bg-white dark:bg-neutral-900 p-1.5 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-inner">
+                {/* Hàng biến số + điều khiển */}
+                <div className="grid grid-cols-9 gap-1">
+                  {['x', 'y', 'z', 'a', 'b', 'c'].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertLatex(v)}
+                      className="h-6 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-indigo-100 dark:hover:bg-neutral-700 hover:text-indigo-700 dark:hover:text-orange-400 font-serif italic text-xs font-bold border border-slate-200 dark:border-neutral-700 transition-all active:scale-95 text-slate-700 dark:text-neutral-200 cursor-pointer"
+                    >
+                      {v}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertLatex(' ')}
+                    className="h-6 text-[10px] font-medium rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 border border-slate-200 dark:border-neutral-700 cursor-pointer"
+                    title="Dấu cách"
+                  >
+                    ␣
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={backspace}
+                    className="h-6 flex items-center justify-center rounded bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 cursor-pointer"
+                    title="Xóa lùi (Backspace)"
+                  >
+                    <Delete className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={clearInput}
+                    className="h-6 flex items-center justify-center rounded bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/60 cursor-pointer"
+                    title="Xóa hết"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                </div>
 
-            {/* Bàn phím số Numpad + Phép tính */}
-            <div className="grid grid-cols-4 gap-1">
-              {[
-                { label: '7', val: '7' },
-                { label: '8', val: '8' },
-                { label: '9', val: '9' },
-                { label: '÷', val: ' \\div ' },
-                { label: '4', val: '4' },
-                { label: '5', val: '5' },
-                { label: '6', val: '6' },
-                { label: '×', val: ' \\times ' },
-                { label: '1', val: '1' },
-                { label: '2', val: '2' },
-                { label: '3', val: '3' },
-                { label: '-', val: ' - ' },
-                { label: '0', val: '0' },
-                { label: '.', val: '.' },
-                { label: '=', val: ' = ' },
-                { label: '+', val: ' + ' },
-              ].map((num) => (
-                <button
-                  key={num.label}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => insertLatex(num.val)}
-                  className="h-7 rounded bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 font-semibold text-xs border border-slate-200 transition-all active:scale-95 text-slate-800 cursor-pointer pointer-events-auto"
-                >
-                  {num.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Phím xóa, xóa hết, dấu cách */}
-            <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-100">
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => insertLatex(' ')}
-                className="h-7 text-xs font-medium rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border transition-all cursor-pointer pointer-events-auto"
-                title="Dấu cách (Space)"
-              >
-                Space
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={backspace}
-                className="h-7 flex items-center justify-center rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-xs font-medium transition-all active:scale-95 cursor-pointer pointer-events-auto"
-                title="Xóa ký tự (Backspace)"
-              >
-                <Delete className="w-3.5 h-3.5 mr-0.5" /> Xóa
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={clearInput}
-                className="h-7 flex items-center justify-center rounded bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[11px] font-medium transition-all active:scale-95 cursor-pointer pointer-events-auto"
-                title="Xóa toàn bộ nội dung"
-              >
-                <RotateCcw className="w-3 h-3 mr-0.5" /> Xóa hết
-              </button>
-            </div>
-          </div>
+                {/* Hàng số 0-9 & phép tính cơ bản */}
+                <div className="grid grid-cols-8 gap-1">
+                  {[
+                    { label: '7', val: '7' },
+                    { label: '8', val: '8' },
+                    { label: '9', val: '9' },
+                    { label: '+', val: ' + ' },
+                    { label: '4', val: '4' },
+                    { label: '5', val: '5' },
+                    { label: '6', val: '6' },
+                    { label: '-', val: ' - ' },
+                    { label: '1', val: '1' },
+                    { label: '2', val: '2' },
+                    { label: '3', val: '3' },
+                    { label: '×', val: ' \\times ' },
+                    { label: '0', val: '0' },
+                    { label: '.', val: '.' },
+                    { label: '=', val: ' = ' },
+                    { label: '÷', val: ' \\div ' },
+                  ].map((num) => (
+                    <button
+                      key={num.label}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertLatex(num.val)}
+                      className="h-6 rounded bg-slate-50 dark:bg-neutral-800/80 hover:bg-indigo-50 dark:hover:bg-neutral-700 hover:border-indigo-300 dark:hover:border-orange-500 font-semibold text-xs border border-slate-200 dark:border-neutral-700 transition-all active:scale-95 text-slate-800 dark:text-neutral-100 cursor-pointer"
+                    >
+                      {num.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>,

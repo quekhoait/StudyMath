@@ -26,6 +26,10 @@ export interface MathKeyboardContextType {
   ) => void
   backspace: () => void
   clearInput: () => void
+  hasImageTarget: boolean
+  openGeometryDrawer: (onImportImage: (imageUrl: string) => void) => void
+  importImageToTarget: (imageUrl: string) => void
+  clearImageTarget: () => void
 }
 
 const MathKeyboardContext = createContext<MathKeyboardContextType | null>(null)
@@ -36,6 +40,8 @@ export function MathKeyboardProvider({ children }: { children: React.ReactNode }
   const [currentValue, setCurrentValue] = useState('')
   const activeElementRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null)
   const onValueChangeRef = useRef<((val: string) => void) | null>(null)
+  const onImportImageRef = useRef<((imageUrl: string) => void) | null>(null)
+  const [hasImageTarget, setHasImageTarget] = useState(false)
 
   const openKeyboard = useCallback(
     (
@@ -54,6 +60,24 @@ export function MathKeyboardProvider({ children }: { children: React.ReactNode }
 
   const closeKeyboard = useCallback(() => {
     setIsOpen(false)
+  }, [])
+
+  const openGeometryDrawer = useCallback((onImportImage: (imageUrl: string) => void) => {
+    onImportImageRef.current = onImportImage
+    setHasImageTarget(true)
+    setActiveTab('spatial3d')
+    setIsOpen(true)
+  }, [])
+
+  const importImageToTarget = useCallback((imageUrl: string) => {
+    if (onImportImageRef.current) {
+      onImportImageRef.current(imageUrl)
+    }
+  }, [])
+
+  const clearImageTarget = useCallback(() => {
+    onImportImageRef.current = null
+    setHasImageTarget(false)
   }, [])
 
   const toggleKeyboard = useCallback(
@@ -328,6 +352,10 @@ export function MathKeyboardProvider({ children }: { children: React.ReactNode }
         insertLatex,
         backspace,
         clearInput,
+        hasImageTarget,
+        openGeometryDrawer,
+        importImageToTarget,
+        clearImageTarget,
       }}
     >
       {children}

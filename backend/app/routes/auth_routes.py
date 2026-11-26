@@ -80,7 +80,7 @@ def google_auth():
     verification = verify_google_token(credential, client_id)
 
     if not verification.get('success'):
-        return jsonify({'message': f"Xác thực Google thất bại: {verification.get('error')}"}), 400
+        return jsonify({'message': f"Xác thực Google thất bại! Vui lòng thử lại"}), 400
 
     google_id = verification['google_id']
     email = verification['email'].lower()

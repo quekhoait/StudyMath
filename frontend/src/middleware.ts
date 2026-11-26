@@ -5,14 +5,25 @@ import type { NextRequest } from "next/server"
 const PROTECTED_ROUTES = [
   "/dashboard",
   "/exams",
+  "/shared-exams",
   "/assignments",
   "/statistics",
   "/ai-tutor",
+  "/spatial-3d",
   "/practice",
+  "/profile",
 ]
 
-// Các route chỉ dành cho admin/teacher
+// Các route dành cho admin hoặc teacher
 const ADMIN_ROUTES = ["/admin"]
+
+// Các route CHỈ dành riêng cho quản trị viên tối cao (admin), giáo viên không được phép truy cập
+const STRICT_ADMIN_ROUTES = [
+  "/admin/users",
+  "/admin/students",
+  "/admin/questions",
+  "/admin/ai-import",
+]
 
 // Các route chỉ dành cho khách (chưa đăng nhập)
 const GUEST_ONLY_ROUTES = ["/login", "/register"]
@@ -56,6 +67,11 @@ export function middleware(request: NextRequest) {
     if (role !== "admin" && role !== "teacher") {
       // Student cố truy cập admin → redirect về dashboard student
       return NextResponse.redirect(new URL("/dashboard", request.url))
+    }
+
+    // Chặn Teacher truy cập các trang đặc quyền riêng của Admin
+    if (role === "teacher" && matchesAny(pathname, STRICT_ADMIN_ROUTES)) {
+      return NextResponse.redirect(new URL("/admin/dashboard", request.url))
     }
   }
 

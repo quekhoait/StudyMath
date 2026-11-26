@@ -12,6 +12,7 @@ from app.dto.auth_dto import (
     UserResponseDto,
 )
 from app.services import auth_service
+from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.exception import AppException
 from app.utils.json import NewPackage, StatusResponse
 
@@ -117,11 +118,10 @@ def google_auth():
 
 
 @auth_api.route('/me', methods=['GET'])
-@jwt_required()
+@role_required('admin', 'teacher', 'student')
 def get_me():
-    raw_id = get_jwt_identity()
-    user_id = int(raw_id)
-    result = auth_service.get_me(user_id)
+    user = get_current_user()
+    result = auth_service.get_me(user.id)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy thông tin người dùng thành công.',
@@ -131,13 +131,12 @@ def get_me():
 
 
 @auth_api.route('/profile', methods=['PUT'])
-@jwt_required()
+@role_required('admin', 'teacher', 'student')
 def update_profile():
-    raw_id = get_jwt_identity()
-    user_id = int(raw_id)
+    user = get_current_user()
     data = request.get_json() or {}
     validated_dto = UpdateProfileRequestDto().load(data)
-    result = auth_service.update_profile(user_id, validated_dto)
+    result = auth_service.update_profile(user.id, validated_dto)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Cập nhật thông tin cá nhân thành công!',

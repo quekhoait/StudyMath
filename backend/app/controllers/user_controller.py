@@ -1,13 +1,13 @@
 from flask import Blueprint, request
 from app.services import user_service
-from app.utils.auth_helpers import role_required
+from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.json import NewPackage, StatusResponse
 
 user_api = Blueprint('user_api', __name__, url_prefix='/api/users')
 
 
 @user_api.route('', methods=['GET'])
-@role_required('admin', 'teacher')
+@role_required('admin')
 def get_users():
     params = request.args.to_dict()
     result = user_service.get_users(params)
@@ -35,7 +35,8 @@ def create_user():
 @user_api.route('/<int:user_id>/toggle-active', methods=['PATCH'])
 @role_required('admin')
 def toggle_active(user_id):
-    result = user_service.toggle_user_active(user_id)
+    current_user = get_current_user()
+    result = user_service.toggle_user_active(user_id, current_user=current_user)
     status_str = "kích hoạt" if result['is_active'] else "khóa"
     return NewPackage(
         status=StatusResponse.SUCCESS,
@@ -48,7 +49,8 @@ def toggle_active(user_id):
 @user_api.route('/<int:user_id>', methods=['DELETE'])
 @role_required('admin')
 def delete_user(user_id):
-    user_service.delete_user(user_id)
+    current_user = get_current_user()
+    user_service.delete_user(user_id, current_user=current_user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Đã xóa người dùng thành công.',
@@ -57,6 +59,7 @@ def delete_user(user_id):
 
 
 @user_api.route('/classes', methods=['GET'])
+@role_required('admin', 'teacher')
 def get_classes():
     result = user_service.get_classes()
     return NewPackage(
@@ -70,7 +73,7 @@ def get_classes():
 @user_api.route('/students', methods=['GET'])
 @role_required('admin', 'teacher')
 def get_students():
-    result = user_service.get_users({'role': 'student'})
+    result = user_service.get_users({'role': 'student', 'per_page': 100})
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy danh sách học sinh thành công.',
@@ -82,7 +85,7 @@ def get_students():
 @user_api.route('/teachers', methods=['GET'])
 @role_required('admin')
 def get_teachers():
-    result = user_service.get_users({'role': 'teacher'})
+    result = user_service.get_users({'role': 'teacher', 'per_page': 100})
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy danh sách giáo viên thành công.',

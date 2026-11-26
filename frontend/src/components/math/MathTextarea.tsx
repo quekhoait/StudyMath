@@ -51,12 +51,16 @@ export const MathTextarea = forwardRef<HTMLTextAreaElement, MathTextareaProps>(
     }
 
     const handleFocus = (e: React.FocusEvent<HTMLTextAreaElement>) => {
-      openKeyboard(e.target, handleValueChange)
+      if (isOpen) {
+        openKeyboard(e.target, handleValueChange)
+      }
       if (onFocus) onFocus(e)
     }
 
     const handleClick = (e: React.MouseEvent<HTMLTextAreaElement>) => {
-      openKeyboard(e.currentTarget, handleValueChange)
+      if (isOpen) {
+        openKeyboard(e.currentTarget, handleValueChange)
+      }
       if (onClick) onClick(e)
     }
 
@@ -70,9 +74,9 @@ export const MathTextarea = forwardRef<HTMLTextAreaElement, MathTextareaProps>(
         {showMathToolbar && (
           <div className="flex items-center justify-between text-xs px-0.5">
             {label ? (
-              <span className="font-semibold text-slate-700">{label}</span>
+              <span className="font-semibold text-slate-700 dark:text-neutral-200">{label}</span>
             ) : (
-              <span className="text-[11px] text-slate-500">Nội dung câu hỏi (hỗ trợ công thức $...$)</span>
+              <span className="text-[11px] text-slate-500 dark:text-neutral-400">Nội dung câu hỏi (hỗ trợ công thức $...$)</span>
             )}
 
             <div className="flex items-center gap-1.5">
@@ -86,8 +90,8 @@ export const MathTextarea = forwardRef<HTMLTextAreaElement, MathTextareaProps>(
                 }}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-all ${
                   isCurrentActive
-                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs ring-1 ring-indigo-400 font-semibold'
-                    : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50 shadow-2xs'
+                    ? 'bg-indigo-600 dark:bg-orange-600 text-white border-indigo-700 dark:border-orange-700 shadow-xs ring-1 ring-indigo-400 dark:ring-orange-500/50 font-semibold'
+                    : 'bg-white dark:bg-neutral-900 text-indigo-700 dark:text-neutral-200 border-indigo-200 dark:border-neutral-700 hover:bg-indigo-50 dark:hover:bg-neutral-800 shadow-2xs'
                 }`}
                 title="Bấm để bật/tắt Bàn phím ảo Toán học"
               >
@@ -101,12 +105,12 @@ export const MathTextarea = forwardRef<HTMLTextAreaElement, MathTextareaProps>(
                   onClick={() => setPreviewOpen(!previewOpen)}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     previewOpen
-                      ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                      : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100 border border-transparent'
+                      ? 'bg-indigo-50 dark:bg-neutral-800 text-indigo-700 dark:text-orange-400 border border-indigo-200 dark:border-neutral-700'
+                      : 'text-slate-600 dark:text-neutral-400 hover:text-indigo-600 dark:hover:text-orange-400 hover:bg-slate-100 dark:hover:bg-neutral-800 border border-transparent'
                   }`}
                   title="Bật/tắt hiển thị trực quan công thức KaTeX"
                 >
-                  {previewOpen ? <Eye className="w-3.5 h-3.5 text-indigo-600" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  {previewOpen ? <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-orange-400" /> : <EyeOff className="w-3.5 h-3.5" />}
                   <span>{previewOpen ? 'Đang xem trực quan' : 'Xem KaTeX'}</span>
                 </button>
               )}
@@ -123,25 +127,25 @@ export const MathTextarea = forwardRef<HTMLTextAreaElement, MathTextareaProps>(
           onClick={handleClick}
           placeholder={placeholder || 'Nhập nội dung hoặc nhấn vào đây để mở Bàn phím Toán học...'}
           className={`${className} transition-all ${
-            isCurrentActive ? 'border-indigo-500 ring-2 ring-indigo-100' : ''
+            isCurrentActive ? 'border-indigo-500 ring-2 ring-indigo-100 dark:ring-neutral-800' : ''
           }`}
           {...props}
         />
 
         {/* HIỂN THỊ TRỰC QUAN CÔNG THỨC KATEX TỨC THÌ (LIVE KATEX PREVIEW) */}
         {hasMath && showInlinePreview && previewOpen && (
-          <div className="p-3 bg-gradient-to-r from-indigo-50/80 via-blue-50/50 to-slate-50 border-2 border-indigo-200/90 rounded-xl shadow-xs animate-in fade-in-50 duration-200">
-            <div className="flex items-center justify-between mb-1.5 pb-1 border-b border-indigo-100">
-              <span className="text-[11px] font-bold text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+          <div className="p-3 bg-gradient-to-r from-indigo-50/80 via-blue-50/50 to-slate-50 dark:from-neutral-900 dark:via-neutral-900 dark:to-neutral-950 border-2 border-indigo-200/90 dark:border-neutral-800 rounded-xl shadow-xs animate-in fade-in-50 duration-200">
+            <div className="flex items-center justify-between mb-1.5 pb-1 border-b border-indigo-100 dark:border-neutral-800">
+              <span className="text-[11px] font-bold text-indigo-800 dark:text-orange-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-orange-400" />
                 Hiển thị trực quan (KaTeX):
               </span>
-              <span className="text-[10px] text-slate-500 flex items-center gap-1 bg-white px-2 py-0.5 rounded-full border border-indigo-100">
-                <Code2 className="w-3 h-3 text-slate-400" />
+              <span className="text-[10px] text-slate-500 dark:text-neutral-400 flex items-center gap-1 bg-white dark:bg-neutral-800 px-2 py-0.5 rounded-full border border-indigo-100 dark:border-neutral-700">
+                <Code2 className="w-3 h-3 text-slate-400 dark:text-neutral-500" />
                 Đã render công thức chuẩn
               </span>
             </div>
-            <div className="text-base text-slate-900 overflow-x-auto py-1 leading-relaxed">
+            <div className="text-base text-slate-900 dark:text-neutral-100 overflow-x-auto py-1 leading-relaxed">
               <KaTeXRenderer content={strVal} />
             </div>
           </div>

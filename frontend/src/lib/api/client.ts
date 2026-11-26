@@ -22,6 +22,15 @@ export const apiClient = axios.create({
 // Request interceptor: thêm Authorization token
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // Khi gửi FormData (upload file), xóa Content-Type mặc định để trình duyệt tự gắn boundary multipart/form-data
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+      if (config.headers && typeof (config.headers as any).delete === "function") {
+        ;(config.headers as any).delete("Content-Type")
+      } else if (config.headers) {
+        delete config.headers["Content-Type"]
+      }
+    }
+
     // Lấy token từ localStorage (chỉ chạy ở client-side)
     if (typeof window !== "undefined") {
       const token = localStorage.getItem("auth-token")

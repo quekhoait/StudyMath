@@ -1,4 +1,5 @@
 from datetime import datetime
+from sqlalchemy.dialects.mysql import LONGTEXT
 from app.models.base_model import db, BaseModel
 
 
@@ -8,12 +9,12 @@ class Assignment(BaseModel):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    exam_id = db.Column(db.Integer, db.ForeignKey('exams.id'), nullable=True)
-    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    exam_id = db.Column(db.Integer, db.ForeignKey('exams.id'), nullable=True, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
     start_at = db.Column(db.DateTime, default=datetime.utcnow)
-    due_at = db.Column(db.DateTime, nullable=False)
+    due_at = db.Column(db.DateTime, nullable=False, index=True)
     allow_late = db.Column(db.Boolean, default=True)
-    pdf_url = db.Column(db.Text, nullable=True)
+    pdf_url = db.Column(db.Text().with_variant(LONGTEXT, 'mysql'), nullable=True)
 
     creator = db.relationship('User', foreign_keys=[created_by])
     exam = db.relationship('Exam', foreign_keys=[exam_id])
@@ -39,9 +40,12 @@ class Assignment(BaseModel):
 
 class AssignmentTarget(BaseModel):
     __tablename__ = 'assignment_targets'
+    __table_args__ = (
+        db.Index('idx_assignment_target_lookup', 'target_type', 'target_id'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    assignment_id = db.Column(db.Integer, db.ForeignKey('assignments.id'), nullable=False)
+    assignment_id = db.Column(db.Integer, db.ForeignKey('assignments.id'), nullable=False, index=True)
     target_type = db.Column(db.String(50), default='class')  # 'class', 'student'
     target_id = db.Column(db.Integer, nullable=False)
 
@@ -56,17 +60,22 @@ class AssignmentTarget(BaseModel):
 
 class Submission(BaseModel):
     __tablename__ = 'submissions'
+    __table_args__ = (
+        db.Index('idx_submissions_assignment_status', 'assignment_id', 'status'),
+        db.Index('idx_submissions_exam_student', 'exam_id', 'student_id'),
+        db.Index('idx_submissions_student_status', 'student_id', 'status'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    assignment_id = db.Column(db.Integer, db.ForeignKey('assignments.id'), nullable=True)
-    exam_id = db.Column(db.Integer, db.ForeignKey('exams.id'), nullable=True)
-    student_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    assignment_id = db.Column(db.Integer, db.ForeignKey('assignments.id'), nullable=True, index=True)
+    exam_id = db.Column(db.Integer, db.ForeignKey('exams.id'), nullable=True, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     started_at = db.Column(db.DateTime, default=datetime.utcnow)
     submitted_at = db.Column(db.DateTime, nullable=True)
     score = db.Column(db.Float, nullable=True)
-    status = db.Column(db.String(50), default='in_progress')  # 'in_progress', 'submitted', 'graded'
+    status = db.Column(db.String(50), default='in_progress', index=True)  # 'in_progress', 'submitted', 'graded'
     is_late = db.Column(db.Boolean, default=False)
-    file_url = db.Column(db.Text, nullable=True)
+    file_url = db.Column(db.Text().with_variant(LONGTEXT, 'mysql'), nullable=True)
 
     exam = db.relationship('Exam', foreign_keys=[exam_id])
     answers = db.relationship('SubmissionAnswer', backref='submission', lazy=True, cascade='all, delete-orphan')
@@ -95,10 +104,13 @@ class Submission(BaseModel):
 
 class SubmissionAnswer(BaseModel):
     __tablename__ = 'submission_answers'
+    __table_args__ = (
+        db.Index('idx_submission_answers_sub_q', 'submission_id', 'question_id'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    submission_id = db.Column(db.Integer, db.ForeignKey('submissions.id'), nullable=False)
-    question_id = db.Column(db.Integer, db.ForeignKey('questions.id'), nullable=False)
+    submission_id = db.Column(db.Integer, db.ForeignKey('submissions.id'), nullable=False, index=True)
+    question_id = db.Column(db.Integer, db.ForeignKey('questions.id'), nullable=False, index=True)
     answer = db.Column(db.Text, nullable=True)
     is_correct = db.Column(db.Boolean, nullable=True)
     score = db.Column(db.Float, nullable=True)

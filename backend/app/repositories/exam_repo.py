@@ -1,12 +1,24 @@
 from typing import Optional, List, Tuple
 from sqlalchemy import select, func, or_
+from sqlalchemy.orm import selectinload, joinedload
 from app.models.base_model import db
 from app.models.exam_model import Exam, ExamQuestion, ExamShare
+from app.models.question_model import Question
 from app.repositories import base_repo
 
 
-def get_by_id(exam_id: int) -> Optional[Exam]:
-    return base_repo.get_by_id(Exam, exam_id)
+def get_by_id(exam_id: int, eager_questions: bool = False) -> Optional[Exam]:
+    stmt = select(Exam).where(Exam.id == exam_id, Exam.deleted_at.is_(None)).options(
+        joinedload(Exam.author),
+        selectinload(Exam.shares),
+    )
+    if eager_questions:
+        stmt = stmt.options(
+            selectinload(Exam.questions).joinedload(ExamQuestion.question).selectinload(Question.options)
+        )
+    else:
+        stmt = stmt.options(selectinload(Exam.questions))
+    return db.session.scalar(stmt)
 
 
 def filter_exams(
@@ -35,30 +47,33 @@ def filter_exams(
 
     # Quyền xem / quản lý đề thi:
     if current_user_role == 'admin':
-        # Đối với Admin: chỉ nhìn thấy các đề mà giáo viên muốn chuyển qua public (chờ duyệt, đã công khai, bị từ chối)
-        # hoặc đề do chính Admin tạo, KHÔNG nhìn thấy các đề riêng tư (private) của giáo viên.
-        stmt = stmt.where(
-            or_(
-                Exam.created_by == current_user_id,
-                Exam.status.in_(['pending_review', 'published', 'rejected']),
-                Exam.is_public == True
-            )
-        )
-    elif current_user_role == 'teacher':
-        # Ở vai trò Giáo viên:
-        # Nếu yêu cầu xem kho đề công khai:
+        # Đối với Admin: xem được tất cả đề thi trong hệ thống (công khai, chờ duyệt, bị từ chối, và riêng tư của các giáo viên/lớp)
         if scope == 'public':
             stmt = stmt.where(Exam.is_public == True, Exam.status == 'published')
-        elif scope == 'all':
-            stmt = stmt.where(
-                or_(
-                    Exam.is_public == True,
-                    Exam.created_by == current_user_id
-                )
-            )
+        elif scope == 'pending':
+            stmt = stmt.where(Exam.status == 'pending_review')
+        elif scope == 'rejected':
+            stmt = stmt.where(Exam.status == 'rejected')
+        elif scope == 'private':
+            stmt = stmt.where(Exam.status == 'private')
+        # Khi scope == 'all' hoặc mặc định: Admin xem toàn bộ đề thi (không lọc ẩn đề private của giáo viên)
+    elif current_user_role == 'teacher':
+        # Ở vai trò Giáo viên:
+        if scope == 'public':
+            # Ngân hàng đề thi công khai chung
+            stmt = stmt.where(Exam.is_public == True, Exam.status == 'published')
+        elif scope == 'assignment':
+            # Đề thi giao riêng cho lớp học
+            stmt = stmt.where(Exam.created_by == current_user_id, Exam.type == 'assignment')
         else:
-            # Mặc định trong Quản lý đề thi: Giáo viên CHỈ quản lý các đề do chính mình tạo
-            stmt = stmt.where(Exam.created_by == current_user_id)
+            # Quản lý đề thi của giáo viên:
+            # CHỈ lấy đề thi do chính giáo viên đó tạo (created_by == current_user_id)
+            # KHÔNG lấy toàn bộ đề thi hệ thống (không lấy đề của người khác)
+            # KHÔNG lấy đề thi giáo viên đó giao riêng cho lớp học (Exam.type != 'assignment')
+            stmt = stmt.where(
+                Exam.created_by == current_user_id,
+                Exam.type != 'assignment'
+            )
     elif current_user_role == 'student' and current_user_email:
         # Học sinh:
         shared_exam_subquery = select(ExamShare.exam_id).where(ExamShare.email == current_user_email.strip().lower())
@@ -75,8 +90,20 @@ def filter_exams(
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = db.session.scalar(count_stmt) or 0
 
-    stmt = stmt.order_by(Exam.created_at.desc()).offset((page - 1) * per_page).limit(per_page)
-    items = list(db.session.scalars(stmt).all())
+    page = max(1, int(page or 1))
+    per_page = min(max(1, int(per_page or 10)), 100)
+
+    stmt = (
+        stmt.options(
+            joinedload(Exam.author),
+            selectinload(Exam.questions),
+            selectinload(Exam.shares),
+        )
+        .order_by(Exam.created_at.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    )
+    items = list(db.session.scalars(stmt).unique().all())
 
     return items, total
 

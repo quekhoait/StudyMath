@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
+import { QuestionImagesGallery } from '@/components/math/QuestionImagesGallery'
 import {
   Clock,
   CheckCircle2,
@@ -95,6 +96,8 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                 id: q.id,
                 type: q.type || (q.options?.length > 0 ? 'single' : 'essay'),
                 content: q.content,
+                image_url: q.image_url || null,
+                images: q.images || [],
                 options: q.options || [],
                 correctAnswer: correctOpt?.label || '',
                 explanation: q.solution || '',
@@ -133,19 +136,22 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     fetchMySubmission()
   }, [examId])
 
-  // Timer countdown: Chỉ đếm ngược khi KHÔNG phải là đề PDF và chưa nộp bài
+  // Giữ ref tới hàm nộp bài mới nhất để tránh stale closure trong bộ đếm giờ
+  const autoSubmitRef = useRef<() => void>(() => {})
+
+  // Timer countdown: Chỉ khởi tạo 1 interval duy nhất (không phụ thuộc `timeLeft` để tránh tạo lại timer mỗi giây)
   useEffect(() => {
     const isPdf = Boolean(
       examDetail?.type === 'pdf' ||
       (examDetail?.pdf_url && (!examDetail?.questions || examDetail.questions.length === 0))
     )
-    if (isPdf || isSubmitted || timeLeft <= 0) return
+    if (!examDetail || isPdf || isSubmitted) return
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer)
-          handleAutoSubmit()
+          setTimeout(() => autoSubmitRef.current(), 0)
           return 0
         }
         return prev - 1
@@ -153,7 +159,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [examDetail, isSubmitted, timeLeft])
+  }, [examDetail, isSubmitted])
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -175,6 +181,10 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     toast.warning('Đã hết thời gian làm bài! Hệ thống đang tự động nộp bài.')
     doSubmit()
   }
+
+  useEffect(() => {
+    autoSubmitRef.current = handleAutoSubmit
+  })
 
   // Upload file PDF bài giải của học sinh nộp ngược lại cho giáo viên (dành riêng cho Đề PDF)
   const handleUploadPdfSolution = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -310,7 +320,9 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       if (!loadedSolutions[qId] && (!q || !q.explanation)) {
         try {
           setIsLoadingSolution((prev) => ({ ...prev, [qId]: true }))
-          const res = await apiClient.get(`/questions/${qId}/solution`)
+          const res = await apiClient.get(`/questions/${qId}/solution`, {
+            params: { exam_id: examId },
+          })
           const sol = res.data?.data?.solution
           if (sol) {
             setLoadedSolutions((prev) => ({ ...prev, [qId]: sol }))
@@ -658,6 +670,12 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                     <KaTeXRenderer content={currentQ.content} />
                   </div>
 
+                  <QuestionImagesGallery
+                    images={currentQ.images}
+                    fallbackUrl={currentQ.image_url}
+                    maxHeightClass="max-h-72"
+                  />
+
                   {/* Answers Input Area */}
                   <div className="pt-2">
                     {/* Single Choice or True/False */}
@@ -702,8 +720,15 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                               >
                                 <RadioGroupItem value={opt.label} id={`opt-${opt.label}`} disabled={isSubmitted} />
                                 <span className="font-bold text-slate-700 dark:text-neutral-200 min-w-5">{opt.label}.</span>
-                                <div className="flex-1">
-                                  <KaTeXRenderer content={opt.content} />
+                                <div className="flex-1 space-y-1.5">
+                                  {opt.content && <KaTeXRenderer content={opt.content} />}
+                                  {opt.image_url && (
+                                    <img
+                                      src={opt.image_url}
+                                      alt={`Đáp án ${opt.label}`}
+                                      className="max-h-36 max-w-full object-contain rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
+                                    />
+                                  )}
                                 </div>
                                 {showFeedback && isCorrectOpt && (
                                   <Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0 font-bold">
