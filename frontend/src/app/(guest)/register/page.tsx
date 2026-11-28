@@ -131,9 +131,9 @@ export default function RegisterPage() {
       setUser(res.user)
       toast.success(`Đăng ký thành công! Chào mừng ${res.user.name}`)
       if (res.user.role === 'admin' || res.user.role === 'teacher') {
-        router.push('/admin/dashboard')
+        window.location.href = '/admin/dashboard'
       } else {
-        router.push('/dashboard')
+        window.location.href = '/dashboard'
       }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Đăng ký không thành công. Vui lòng thử lại.')
@@ -151,9 +151,9 @@ export default function RegisterPage() {
         setUser(res.user)
         toast.success(`Đăng ký/Đăng nhập Google thành công!`)
         if (res.user.role === 'admin' || res.user.role === 'teacher') {
-          router.push('/admin/dashboard')
+          window.location.href = '/admin/dashboard'
         } else {
-          router.push('/dashboard')
+          window.location.href = '/dashboard'
         }
       }
     } catch (error: any) {

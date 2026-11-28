@@ -16,9 +16,12 @@ import {
   Trash2,
 } from 'lucide-react'
 
+import { HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
+
 interface ExamCardProps {
   exam: any
   isAdmin: boolean
+  isHighlighted?: boolean
   onOpenDetail: (id: number) => void
   onOpenEdit: (exam: any) => void
   onOpenShare: (exam: any) => void
@@ -31,6 +34,7 @@ interface ExamCardProps {
 export function ExamCard({
   exam,
   isAdmin,
+  isHighlighted = false,
   onOpenDetail,
   onOpenEdit,
   onOpenShare,
@@ -41,8 +45,13 @@ export function ExamCard({
 }: ExamCardProps) {
   return (
     <Card
-      className={`border shadow-xs rounded-2xl flex flex-col justify-between hover:shadow-md transition-shadow ${
-        exam.status === 'pending_review' ? 'border-amber-300 bg-amber-50/15' : 'border-slate-200'
+      id={`highlight-item-${exam.id}`}
+      className={`border shadow-xs rounded-2xl flex flex-col justify-between hover:shadow-md transition-all ${
+        isHighlighted
+          ? HIGHLIGHT_CARD_CLASS
+          : exam.status === 'pending_review'
+          ? 'border-amber-300 bg-amber-50/15'
+          : 'border-slate-200'
       }`}
     >
       <CardHeader className="pb-3">

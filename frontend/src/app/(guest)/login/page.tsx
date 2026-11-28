@@ -57,9 +57,9 @@ export default function LoginPage() {
       toast.success(`Chào mừng trở lại, ${res.user.name}!`)
 
       if (res.user.role === 'admin' || res.user.role === 'teacher') {
-        router.push('/admin/dashboard')
+        window.location.href = '/admin/dashboard'
       } else {
-        router.push('/dashboard')
+        window.location.href = '/dashboard'
       }
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.')
@@ -91,9 +91,9 @@ export default function LoginPage() {
         toast.success(`Đăng nhập Google thành công! Chào ${res.user.name}`)
 
         if (res.user.role === 'admin' || res.user.role === 'teacher') {
-          router.push('/admin/dashboard')
+          window.location.href = '/admin/dashboard'
         } else {
-          router.push('/dashboard')
+          window.location.href = '/dashboard'
         }
       }
     } catch (error: any) {
@@ -114,9 +114,9 @@ export default function LoginPage() {
         setUser(res.user)
         toast.success(`Thiết lập tài khoản thành công! Chào mừng ${res.user.name}`)
         if (res.user.role === 'admin' || res.user.role === 'teacher') {
-          router.push('/admin/dashboard')
+          window.location.href = '/admin/dashboard'
         } else {
-          router.push('/dashboard')
+          window.location.href = '/dashboard'
         }
       }
     } catch (error: any) {

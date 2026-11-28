@@ -10,10 +10,12 @@ import { AssignmentCard } from '@/components/admin/assignments/AssignmentCard'
 import { AssignmentStudentsProgressDialog } from '@/components/admin/assignments/AssignmentStudentsProgressDialog'
 import { AssignmentGradingDialog } from '@/components/admin/assignments/AssignmentGradingDialog'
 import { ImagePreviewDialog } from '@/components/admin/assignments/ImagePreviewDialog'
+import { useHighlightParam } from '@/hooks/useHighlightParam'
 
 export default function AdminAssignmentsPage() {
   const [assignments, setAssignments] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const highlightId = useHighlightParam(!loading)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'class' | 'private'>('all')
 
@@ -249,6 +251,7 @@ export default function AdminAssignmentsPage() {
             <AssignmentCard
               key={item.id}
               item={item}
+              isHighlighted={highlightId === item.id}
               onGradingClick={handleGradingClick}
               onDelete={handleDeleteAssignment}
               onOpenGradingDetail={openGradingDetail}

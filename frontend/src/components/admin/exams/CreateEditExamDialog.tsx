@@ -504,8 +504,15 @@ export function CreateEditExamDialog({
               <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Thời gian (phút)</label>
               <Input
                 type="number"
+                min={1}
                 value={duration}
-                onChange={(e) => setDuration(e.target.value)}
+                onKeyDown={(e) => {
+                  if (['-', 'e', 'E', '+'].includes(e.key)) e.preventDefault()
+                }}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(/-/g, '')
+                  if (raw === '' || Number(raw) >= 0) setDuration(raw)
+                }}
                 className="text-xs h-9 bg-white dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
               />
             </div>
@@ -514,8 +521,16 @@ export function CreateEditExamDialog({
               <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Thang điểm</label>
               <Input
                 type="number"
+                min={0.5}
+                step="0.5"
                 value={totalScore}
-                onChange={(e) => setTotalScore(e.target.value)}
+                onKeyDown={(e) => {
+                  if (['-', 'e', 'E', '+'].includes(e.key)) e.preventDefault()
+                }}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(/-/g, '')
+                  if (raw === '' || Number(raw) >= 0) setTotalScore(raw)
+                }}
                 className="text-xs h-9 bg-white dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
               />
             </div>

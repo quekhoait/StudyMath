@@ -20,6 +20,7 @@ import { ExamDetailDialog } from '@/components/admin/exams/ExamDetailDialog'
 import { CreateEditExamDialog } from '@/components/admin/exams/CreateEditExamDialog'
 import { ExamShareDialog } from '@/components/admin/exams/ExamShareDialog'
 import { ApiKeyNoticeDialog } from '@/components/admin/exams/ApiKeyNoticeDialog'
+import { useHighlightParam } from '@/hooks/useHighlightParam'
 
 export default function AdminExamsPage() {
   const router = useRouter()
@@ -29,6 +30,7 @@ export default function AdminExamsPage() {
 
   const [exams, setExams] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const highlightId = useHighlightParam(!loading)
   const [activeTab, setActiveTab] = useState('all')
 
   // Dialog Xem chi tiết đề thi
@@ -648,6 +650,14 @@ export default function AdminExamsPage() {
       toast.error('Vui lòng nhập tên đề thi!')
       return
     }
+    if (!duration || Number(duration) <= 0) {
+      toast.error('Thời gian làm bài phải lớn hơn 0 phút!')
+      return
+    }
+    if (!totalScore || Number(totalScore) <= 0) {
+      toast.error('Thang điểm phải lớn hơn 0!')
+      return
+    }
 
     try {
       setIsSubmitting(true)
@@ -1088,6 +1098,7 @@ export default function AdminExamsPage() {
               key={exam.id}
               exam={exam}
               isAdmin={isAdmin}
+              isHighlighted={highlightId === exam.id}
               onOpenDetail={handleOpenExamDetail}
               onOpenEdit={handleOpenEditExam}
               onOpenShare={handleOpenShareDialog}

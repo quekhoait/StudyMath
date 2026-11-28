@@ -5,7 +5,15 @@ export interface NotificationItem {
   user_id: number
   title: string
   message: string
-  type: 'new_assignment' | 'assignment_submitted' | 'assignment_graded' | 'system'
+  type:
+    | 'new_assignment'
+    | 'assignment_submitted'
+    | 'assignment_graded'
+    | 'exam_shared'
+    | 'exam_approved'
+    | 'exam_rejected'
+    | 'exam_pending_review'
+    | 'system'
   data?: any
   is_read: boolean
   created_at: string

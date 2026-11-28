@@ -12,8 +12,11 @@ import {
   FileText,
 } from 'lucide-react'
 
+import { HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
+
 interface AssignmentCardProps {
   item: any
+  isHighlighted?: boolean
   onGradingClick: (item: any) => void
   onDelete: (item: any) => void
   onOpenGradingDetail: (submissionId: number) => void
@@ -21,6 +24,7 @@ interface AssignmentCardProps {
 
 export function AssignmentCard({
   item,
+  isHighlighted = false,
   onGradingClick,
   onDelete,
   onOpenGradingDetail,
@@ -29,7 +33,14 @@ export function AssignmentCard({
     !item.is_class && item.target_students?.length === 1 ? item.target_students[0] : null
 
   return (
-    <Card className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl hover:shadow-md transition-all hover:border-indigo-200 dark:hover:border-neutral-700 bg-white dark:bg-neutral-900">
+    <Card
+      id={`highlight-item-${item.id}`}
+      className={`border shadow-sm rounded-2xl hover:shadow-md transition-all ${
+        isHighlighted
+          ? HIGHLIGHT_CARD_CLASS
+          : 'border-slate-200/90 dark:border-neutral-800 hover:border-indigo-200 dark:hover:border-neutral-700 bg-white dark:bg-neutral-900'
+      }`}
+    >
       <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-2.5 flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">

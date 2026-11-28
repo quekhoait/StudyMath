@@ -19,11 +19,13 @@ import {
   ArrowRight
 } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
+import { useHighlightParam, HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
 
 export default function SharedExamsPage() {
   const [exams, setExams] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const highlightId = useHighlightParam(!isLoading)
 
   const fetchSharedExams = async () => {
     try {
@@ -117,7 +119,12 @@ export default function SharedExamsPage() {
           {filteredExams.map((exam) => (
             <Card
               key={exam.id}
-              className="border-slate-200/90 dark:border-neutral-800 shadow-sm rounded-2xl hover:shadow-md hover:border-indigo-300 dark:hover:border-orange-500/50 transition-all flex flex-col bg-white dark:bg-neutral-900 overflow-hidden group"
+              id={`highlight-item-${exam.id}`}
+              className={`border shadow-sm rounded-2xl hover:shadow-md transition-all flex flex-col overflow-hidden group ${
+                highlightId === exam.id
+                  ? HIGHLIGHT_CARD_CLASS
+                  : 'border-slate-200/90 dark:border-neutral-800 hover:border-indigo-300 dark:hover:border-orange-500/50 bg-white dark:bg-neutral-900'
+              }`}
             >
               <div className="p-5 flex-1 space-y-3">
                 <div className="flex items-center justify-between gap-2">

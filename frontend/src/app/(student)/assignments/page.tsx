@@ -39,12 +39,14 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { useHighlightParam, HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
 
 export default function StudentAssignmentsPage() {
   const [assignments, setAssignments] = useState<any[]>([])
   const [classes, setClasses] = useState<any[]>([])
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all')
   const [isLoading, setIsLoading] = useState(true)
+  const highlightId = useHighlightParam(!isLoading)
 
   // Dialogs
   const [submitEssayModalOpen, setSubmitEssayModalOpen] = useState(false)
@@ -266,16 +268,22 @@ export default function StudentAssignmentsPage() {
             const isMcq = item.exam && item.exam.questions && item.exam.questions.length > 0
             const isGraded = mySub?.status === 'graded'
             const isSubmitted = mySub?.status === 'submitted' || isGraded
+            const isHighlighted = highlightId === item.id
 
             return (
               <Card
                 key={item.id}
-                className={`border shadow-sm rounded-2xl transition-all overflow-hidden bg-white dark:bg-neutral-900 ${
-                  isGraded
-                    ? 'border-emerald-200 dark:border-emerald-500/40 hover:border-emerald-300'
-                    : isSubmitted
-                    ? 'border-amber-200 dark:border-amber-500/40 hover:border-amber-300'
-                    : 'border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                id={`highlight-item-${item.id}`}
+                className={`border shadow-sm rounded-2xl transition-all overflow-hidden ${
+                  isHighlighted
+                    ? HIGHLIGHT_CARD_CLASS
+                    : `bg-white dark:bg-neutral-900 ${
+                        isGraded
+                          ? 'border-emerald-200 dark:border-emerald-500/40 hover:border-emerald-300'
+                          : isSubmitted
+                          ? 'border-amber-200 dark:border-amber-500/40 hover:border-amber-300'
+                          : 'border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                      }`
                 }`}
               >
                 <CardContent className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">

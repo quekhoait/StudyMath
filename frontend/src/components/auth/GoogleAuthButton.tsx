@@ -30,6 +30,13 @@ export function GoogleAuthButton({
   const [isLoading, setIsLoading] = useState(false)
   const [scriptLoaded, setScriptLoaded] = useState(false)
   const tokenClientRef = useRef<any>(null)
+  const onSuccessRef = useRef(onSuccess)
+  const onErrorRef = useRef(onError)
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess
+    onErrorRef.current = onError
+  }, [onSuccess, onError])
 
   // Khởi tạo Google Token Client
   const initClient = () => {
@@ -41,14 +48,14 @@ export function GoogleAuthButton({
         callback: (response: any) => {
           setIsLoading(false)
           if (response?.access_token) {
-            onSuccess(response.access_token)
+            onSuccessRef.current(response.access_token)
           } else if (response?.error) {
-            onError?.(response.error_description || 'Đăng nhập Google bị hủy.')
+            onErrorRef.current?.(response.error_description || 'Đăng nhập Google bị hủy.')
           }
         },
         error_callback: (err: any) => {
           setIsLoading(false)
-          onError?.(err?.message || 'Không thể mở cửa sổ đăng nhập Google.')
+          onErrorRef.current?.(err?.message || 'Không thể mở cửa sổ đăng nhập Google.')
         },
       })
       return true

@@ -8,6 +8,14 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -20,6 +28,9 @@ import {
   Clock,
   Trash2,
   ExternalLink,
+  Share2,
+  XCircle,
+  FileCheck,
 } from "lucide-react"
 import { notificationApi, NotificationItem } from "@/lib/api/notification"
 import { useWebSocket } from "@/hooks/useWebSocket"
@@ -55,6 +66,7 @@ export function NotificationDropdown() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [selectedNotif, setSelectedNotif] = useState<NotificationItem | null>(null)
 
   // Khởi động WebSocket lắng nghe sự kiện real-time
   const { isConnected } = useWebSocket()
@@ -93,19 +105,65 @@ export function NotificationDropdown() {
     },
   })
 
+  const getTargetUrl = (item: NotificationItem): string | null => {
+    const assignmentId = item.data?.assignment_id
+    const examId = item.data?.exam_id
+    switch (item.type) {
+      case "new_assignment":
+      case "assignment_graded":
+        return assignmentId ? `/assignments?highlight=${assignmentId}` : "/assignments"
+      case "assignment_submitted":
+        return assignmentId ? `/admin/assignments?highlight=${assignmentId}` : "/admin/assignments"
+      case "exam_shared":
+        return examId ? `/shared-exams?highlight=${examId}` : "/shared-exams"
+      case "exam_approved":
+      case "exam_rejected":
+      case "exam_pending_review":
+        return examId ? `/admin/exams?highlight=${examId}` : "/admin/exams"
+      default:
+        return null
+    }
+  }
+
+  const getTypeLabel = (type: string) => {
+    switch (type) {
+      case "new_assignment":
+        return "Bài tập mới"
+      case "assignment_submitted":
+        return "Học sinh nộp bài"
+      case "assignment_graded":
+        return "Đã có điểm"
+      case "exam_shared":
+        return "Chia sẻ đề riêng"
+      case "exam_approved":
+        return "Đã duyệt đề"
+      case "exam_rejected":
+        return "Từ chối duyệt đề"
+      case "exam_pending_review":
+        return "Yêu cầu duyệt đề"
+      default:
+        return "Thông báo hệ thống"
+    }
+  }
+
   const handleItemClick = (item: NotificationItem) => {
     if (!item.is_read) {
       readMutation.mutate(item.id)
     }
     setOpen(false)
+    setSelectedNotif(item)
+  }
 
-    // Điều hướng theo ngữ cảnh thông báo
-    if (item.type === "new_assignment") {
-      router.push("/assignments")
-    } else if (item.type === "assignment_submitted") {
-      router.push("/admin/assignments")
-    } else if (item.type === "assignment_graded") {
-      router.push("/assignments")
+  const handleNavigateFromDetail = () => {
+    if (!selectedNotif) return
+    const target = getTargetUrl(selectedNotif)
+    const targetId = selectedNotif.data?.assignment_id || selectedNotif.data?.exam_id
+    setSelectedNotif(null)
+    if (target) {
+      if (typeof window !== "undefined" && targetId) {
+        window.dispatchEvent(new CustomEvent("studymath:highlight", { detail: { id: targetId } }))
+      }
+      router.push(target)
     }
   }
 
@@ -129,6 +187,30 @@ export function NotificationDropdown() {
             <Award className="h-4 w-4" />
           </div>
         )
+      case "exam_shared":
+        return (
+          <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-200/60 dark:border-indigo-500/30">
+            <Share2 className="h-4 w-4" />
+          </div>
+        )
+      case "exam_approved":
+        return (
+          <div className="h-8 w-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200/60 dark:border-emerald-500/30">
+            <FileCheck className="h-4 w-4" />
+          </div>
+        )
+      case "exam_rejected":
+        return (
+          <div className="h-8 w-8 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 border border-rose-200/60 dark:border-rose-500/30">
+            <XCircle className="h-4 w-4" />
+          </div>
+        )
+      case "exam_pending_review":
+        return (
+          <div className="h-8 w-8 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200/60 dark:border-amber-500/30">
+            <Sparkles className="h-4 w-4" />
+          </div>
+        )
       default:
         return (
           <div className="h-8 w-8 rounded-xl bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 flex items-center justify-center shrink-0 border border-slate-200 dark:border-neutral-700">
@@ -139,6 +221,7 @@ export function NotificationDropdown() {
   }
 
   return (
+    <>
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
@@ -268,5 +351,93 @@ export function NotificationDropdown() {
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+
+    {/* Modal chi tiết thông báo */}
+    <Dialog open={Boolean(selectedNotif)} onOpenChange={(v) => { if (!v) setSelectedNotif(null) }}>
+      <DialogContent className="sm:max-w-md bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100">
+        {selectedNotif && (
+          <>
+            <DialogHeader>
+              <div className="flex items-center gap-2.5 mb-1">
+                {renderIcon(selectedNotif.type)}
+                <div className="space-y-0.5 min-w-0">
+                  <Badge variant="outline" className="text-[10px] font-semibold">
+                    {getTypeLabel(selectedNotif.type)}
+                  </Badge>
+                  <div className="text-[11px] text-slate-400 dark:text-neutral-500 flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {new Date(selectedNotif.created_at).toLocaleString("vi-VN")}
+                  </div>
+                </div>
+              </div>
+              <DialogTitle className="text-base font-bold leading-snug">
+                {selectedNotif.title}
+              </DialogTitle>
+              <DialogDescription className="text-xs sm:text-sm text-slate-700 dark:text-neutral-300 leading-relaxed pt-2">
+                {selectedNotif.message}
+              </DialogDescription>
+            </DialogHeader>
+
+            {selectedNotif.data && (
+              <div className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200/80 dark:border-neutral-800 p-3 space-y-1.5 text-xs">
+                {selectedNotif.data.exam_title && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 dark:text-neutral-400">Đề thi:</span>
+                    <span className="font-semibold text-right">{selectedNotif.data.exam_title}</span>
+                  </div>
+                )}
+                {selectedNotif.data.teacher_name && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 dark:text-neutral-400">Giáo viên:</span>
+                    <span className="font-semibold text-right">{selectedNotif.data.teacher_name}</span>
+                  </div>
+                )}
+                {selectedNotif.data.student_name && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 dark:text-neutral-400">Học sinh:</span>
+                    <span className="font-semibold text-right">{selectedNotif.data.student_name}</span>
+                  </div>
+                )}
+                {selectedNotif.data.score !== undefined && selectedNotif.data.score !== null && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 dark:text-neutral-400">Điểm số:</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">{selectedNotif.data.score}</span>
+                  </div>
+                )}
+                {selectedNotif.data.reason && (
+                  <div className="pt-1 border-t border-slate-200 dark:border-neutral-800 text-rose-600 dark:text-rose-400">
+                    Lý do: {selectedNotif.data.reason}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedNotif(null)}
+                className="text-xs dark:border-neutral-700"
+              >
+                Đóng
+              </Button>
+              {getTargetUrl(selectedNotif) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleNavigateFromDetail}
+                  className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs gap-1.5"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Đi tới bài tập / đề thi
+                </Button>
+              )}
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }

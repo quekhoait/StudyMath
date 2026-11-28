@@ -67,6 +67,56 @@ def _process_shared_emails(exam_id: int, shared_emails_input) -> list:
     return added_emails
 
 
+def _notify_shared_students(exam: Exam, added_emails: list, teacher: Optional[User] = None):
+    """Gửi thông báo tới các học sinh vừa được chia sẻ riêng đề thi."""
+    if not added_emails:
+        return
+    try:
+        from app.utils.socket_manager import send_notification_to_users
+        student_ids = []
+        for email in added_emails:
+            student = user_repo.get_by_email(email)
+            if student and student.id != exam.created_by:
+                student_ids.append(student.id)
+        if student_ids:
+            teacher_name = teacher.name if teacher else 'Giáo viên'
+            send_notification_to_users(
+                student_ids,
+                title=f"Bạn được chia sẻ đề thi riêng: {exam.title}",
+                message=f"{teacher_name} vừa chia sẻ riêng đề thi '{exam.title}' (Toán {exam.grade}) cho bạn.",
+                notif_type='exam_shared',
+                data={
+                    'exam_id': exam.id,
+                    'exam_title': exam.title,
+                    'teacher_name': teacher_name,
+                }
+            )
+    except Exception:
+        pass
+
+
+def _notify_admins_exam_pending(exam: Exam, teacher: Optional[User] = None):
+    """Gửi thông báo tới Admin khi có giáo viên gửi đề thi yêu cầu duyệt công khai."""
+    try:
+        from app.utils.socket_manager import send_notification_to_users
+        admin_ids = [u.id for u in User.query.filter_by(role='admin', is_active=True).all()]
+        if admin_ids:
+            teacher_name = teacher.name if teacher else 'Giáo viên'
+            send_notification_to_users(
+                admin_ids,
+                title=f"Yêu cầu duyệt đề công khai: {exam.title}",
+                message=f"Giáo viên {teacher_name} vừa gửi đề thi '{exam.title}' (Toán {exam.grade}) chờ duyệt công khai.",
+                notif_type='exam_pending_review',
+                data={
+                    'exam_id': exam.id,
+                    'exam_title': exam.title,
+                    'teacher_name': teacher_name,
+                }
+            )
+    except Exception:
+        pass
+
+
 def _can_access_exam(exam: Exam, current_user: Optional[User]) -> bool:
     """Kiểm tra quyền xem/làm đề thi (công khai, riêng tư được chia sẻ, bài tập lớp, hoặc tác giả/admin)."""
     if exam.is_public and exam.status == 'published':
@@ -269,10 +319,17 @@ def create_exam(data: dict, user_id: int) -> dict:
             db.session.add(eq)
 
     # Xử lý chia sẻ riêng qua email nếu là Private
+    added_share_emails = []
     if visibility == 'private' and data.get('shared_emails'):
-        _process_shared_emails(exam.id, data.get('shared_emails'))
+        added_share_emails = _process_shared_emails(exam.id, data.get('shared_emails'))
 
     db.session.commit()
+
+    if added_share_emails:
+        _notify_shared_students(exam, added_share_emails, creator)
+    if exam.status == 'pending_review':
+        _notify_admins_exam_pending(exam, creator)
+
     return exam.to_dict(include_questions=True, include_correct=True)
 
 
@@ -408,10 +465,17 @@ def generate_exam_by_count(data: dict, user_id: int) -> dict:
         db.session.add(eq)
 
     # 4. Gắn danh sách email học sinh nếu là Private
+    added_share_emails = []
     if visibility == 'private' and shared_emails:
-        _process_shared_emails(exam.id, shared_emails)
+        added_share_emails = _process_shared_emails(exam.id, shared_emails)
 
     db.session.commit()
+
+    if added_share_emails:
+        _notify_shared_students(exam, added_share_emails, creator)
+    if exam.status == 'pending_review':
+        _notify_admins_exam_pending(exam, creator)
+
     return exam.to_dict(include_questions=True, include_shares=True)
 
 
@@ -424,6 +488,20 @@ def approve_exam(exam_id: int) -> dict:
     exam.status = 'published'
     exam.is_public = True
     db.session.commit()
+
+    if exam.created_by:
+        try:
+            from app.utils.socket_manager import send_notification_to_user
+            send_notification_to_user(
+                exam.created_by,
+                title=f"Đề thi đã được duyệt công khai: {exam.title}",
+                message=f"Quản trị viên đã duyệt đề thi '{exam.title}' lên Ngân hàng đề công khai.",
+                notif_type='exam_approved',
+                data={'exam_id': exam.id, 'exam_title': exam.title, 'status': 'published'}
+            )
+        except Exception:
+            pass
+
     return exam.to_dict(include_shares=True)
 
 
@@ -436,6 +514,21 @@ def reject_exam(exam_id: int, reason: str = '') -> dict:
     exam.status = 'rejected'
     exam.is_public = False
     db.session.commit()
+
+    if exam.created_by:
+        try:
+            from app.utils.socket_manager import send_notification_to_user
+            reason_txt = f" Lý do: {reason.strip()}" if reason and reason.strip() else ""
+            send_notification_to_user(
+                exam.created_by,
+                title=f"Đề thi bị từ chối duyệt: {exam.title}",
+                message=f"Đề thi '{exam.title}' chưa được duyệt công khai.{reason_txt}",
+                notif_type='exam_rejected',
+                data={'exam_id': exam.id, 'exam_title': exam.title, 'status': 'rejected', 'reason': reason}
+            )
+        except Exception:
+            pass
+
     return exam.to_dict(include_shares=True)
 
 
@@ -448,8 +541,12 @@ def share_exam_with_emails(exam_id: int, emails_input, current_user: Optional[Us
     if current_user and current_user.role != 'admin' and exam.created_by != current_user.id:
         raise AppException("Bạn không có quyền chia sẻ đề thi của giáo viên khác.", status_code=403)
 
-    _process_shared_emails(exam.id, emails_input)
+    added_emails = _process_shared_emails(exam.id, emails_input)
     db.session.commit()
+
+    if added_emails:
+        _notify_shared_students(exam, added_emails, current_user)
+
     return [s.email for s in ExamShare.query.filter_by(exam_id=exam.id).all()]
 
 
@@ -712,6 +809,8 @@ def toggle_publish_exam(exam_id: int, current_user: Optional[User] = None) -> di
             exam.status = 'published'
 
     db.session.commit()
+    if exam.status == 'pending_review':
+        _notify_admins_exam_pending(exam, current_user)
     return exam.to_dict(include_shares=True)
 
 
