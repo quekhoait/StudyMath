@@ -14,6 +14,7 @@ class GeminiService:
         self.api_key = api_key or current_app.config.get('GEMINI_API_KEY')
         # Model chính thức hỗ trợ multimodal & generateContent trên v1beta
         self.model = "gemini-2.5-flash"
+        self.models_to_try = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
         self.base_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
 
     def generate_text(self, prompt: str) -> str:
