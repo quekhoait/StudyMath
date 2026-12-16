@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
+import { TrueFalseAnswerTable } from '@/components/math/TrueFalseAnswerTable'
 import { QuestionImagesGallery } from '@/components/math/QuestionImagesGallery'
 import {
   Clock,
@@ -38,8 +39,11 @@ import {
   Check
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { getExamSectionHeading, getExamSectionType } from '@/lib/examSections'
 import { apiClient } from '@/lib/api/client'
 import { useHighlightParam, HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
+
+type AssignmentAnswer = string | Record<string, boolean>
 
 export default function StudentAssignmentsPage() {
   const [assignments, setAssignments] = useState<any[]>([])
@@ -61,7 +65,7 @@ export default function StudentAssignmentsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // MCQ state
-  const [mcqAnswers, setMcqAnswers] = useState<Record<number, string>>({})
+  const [mcqAnswers, setMcqAnswers] = useState<Record<number, AssignmentAnswer>>({})
   const [reviewData, setReviewData] = useState<any>(null)
   const [isLoadingReview, setIsLoadingReview] = useState(false)
 
@@ -137,21 +141,44 @@ export default function StudentAssignmentsPage() {
   const openMcqModal = (assignment: any) => {
     setActiveAssignment(assignment)
     // Nếu học sinh đã nộp trước đó và đang chờ chấm, load lại các câu trả lời cũ
-    const prevAnswers: Record<number, string> = {}
-    if (assignment.my_submission?.answers) {
-      Object.entries(assignment.my_submission.answers).forEach(([k, v]) => {
-        prevAnswers[Number(k)] = String(v)
-      })
+    const prevAnswers: Record<number, AssignmentAnswer> = {}
+    for (const item of assignment.exam?.questions || []) {
+      const question = item.question || item
+      const saved = assignment.my_submission?.answers?.[question.id]
+      if (typeof saved !== 'string') continue
+
+      if (question.type === 'true_false_group') {
+        try {
+          const values = JSON.parse(saved)
+          if (values && typeof values === 'object' && !Array.isArray(values)) {
+            prevAnswers[question.id] = values
+          }
+        } catch {
+          // Older submissions may have no saved answer for this question.
+        }
+      } else {
+        prevAnswers[question.id] = saved
+      }
     }
     setMcqAnswers(prevAnswers)
     setSubmitMcqModalOpen(true)
   }
 
+  const assignmentQuestions = activeAssignment?.exam?.questions || []
+  const completedAnswerCount = assignmentQuestions.filter((item: any) => {
+    const question = item.question || item
+    const answer = mcqAnswers[question.id]
+    if (question.type === 'true_false_group') {
+      return typeof answer === 'object' && question.options.every((option: any) => typeof answer[option.label] === 'boolean')
+    }
+    return typeof answer === 'string' && answer.trim() !== ''
+  }).length
+
   // Handle MCQ Submit & Update
   const handleSubmitMcq = async () => {
     const questions = activeAssignment?.exam?.questions || []
     const totalQ = questions.length
-    const answeredCount = Object.keys(mcqAnswers).length
+    const answeredCount = completedAnswerCount
 
     if (answeredCount < totalQ) {
       if (!confirm(`Bạn mới trả lời ${answeredCount}/${totalQ} câu hỏi. Bạn có chắc muốn nộp bài không?`)) {
@@ -167,13 +194,13 @@ export default function StudentAssignmentsPage() {
       })
       toast.success(
         isUpdating
-          ? 'Đã cập nhật bài làm trắc nghiệm thành công! Hệ thống đang chờ giáo viên chấm điểm.'
+          ? 'Đã cập nhật bài làm thành công! Hệ thống đang chờ giáo viên chấm điểm.'
           : 'Đã nộp bài trắc nghiệm thành công! Hệ thống đang chờ giáo viên chấm điểm.'
       )
       setSubmitMcqModalOpen(false)
       loadData()
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Nộp bài trắc nghiệm thất bại.')
+      toast.error(err.response?.data?.message || 'Nộp bài thất bại.')
     } finally {
       setIsSubmitting(false)
     }
@@ -391,7 +418,7 @@ export default function StudentAssignmentsPage() {
                           className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs h-9 px-5 rounded-xl font-semibold gap-1.5 shadow-xs"
                           onClick={() => openMcqModal(item)}
                         >
-                          <Sparkles className="h-3.5 w-3.5" /> Làm bài trắc nghiệm ngay
+                          <Sparkles className="h-3.5 w-3.5" /> Làm bài ngay
                         </Button>
                       ) : (
                         <Button
@@ -632,17 +659,17 @@ export default function StudentAssignmentsPage() {
               <div>
                 <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
                   {activeAssignment?.my_submission?.status === 'submitted'
-                    ? `Chỉnh sửa bài làm trắc nghiệm: ${activeAssignment?.title}`
-                    : `Làm bài trắc nghiệm: ${activeAssignment?.title}`}
+                    ? `Chỉnh sửa bài làm: ${activeAssignment?.title}`
+                    : `Làm bài: ${activeAssignment?.title}`}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                   {activeAssignment?.my_submission?.status === 'submitted'
                     ? 'Bạn có thể thay đổi câu trả lời đã chọn và cập nhật lại bài nộp trước khi giáo viên chấm điểm'
-                    : 'Chọn câu trả lời đúng cho từng câu hỏi bên dưới và nhấn nộp bài'}
+                    : 'Chọn đáp án hoặc nhập câu trả lời cho từng câu rồi nộp bài.'}
                 </DialogDescription>
               </div>
               <Badge className="bg-indigo-50 dark:bg-orange-500/15 text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 text-xs shrink-0">
-                Đã chọn: {Object.keys(mcqAnswers).length} / {activeAssignment?.exam?.questions?.length || 0} câu
+                Đã trả lời: {completedAnswerCount} / {activeAssignment?.exam?.questions?.length || 0} câu
               </Badge>
             </div>
           </DialogHeader>
@@ -651,11 +678,24 @@ export default function StudentAssignmentsPage() {
             {activeAssignment?.exam?.questions?.map((item: any, idx: number) => {
               const q = item.question || item
               const qId = q.id
-              const selectedVal = mcqAnswers[qId] || ''
+              const answer = mcqAnswers[qId]
+              const selectedVal = typeof answer === 'string' ? answer : ''
+
+              const section = item.section_index ?? q.section_index
+              const previous = activeAssignment.exam.questions[idx - 1]
+              const startsSection = section != null && section !== (previous?.section_index ?? previous?.question?.section_index)
 
               return (
-                <div key={qId} className="p-4 bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl space-y-3">
-                  <div className="flex items-start justify-between gap-2">
+                <Fragment key={qId}>
+                  {startsSection && (
+                    <h3 className="text-sm font-semibold">
+                      {getExamSectionHeading(section, getExamSectionType(q), item.section_title ?? q.section_title)}
+                    </h3>
+                  )}
+                <div className={`p-4 bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-2xl ${
+                  q.type === 'true_false' ? 'grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto]' : 'space-y-3'
+                }`}>
+                  <div className="flex items-start justify-between gap-2 sm:col-span-full">
                     <span className="font-bold text-xs text-blue-700 dark:text-orange-400 bg-blue-50 dark:bg-orange-500/15 px-2 py-0.5 rounded-md border border-blue-100 dark:border-orange-500/30">
                       Câu {idx + 1}
                     </span>
@@ -664,55 +704,78 @@ export default function StudentAssignmentsPage() {
                     </span>
                   </div>
 
-                  <div className="text-xs font-medium text-slate-800 dark:text-neutral-100 leading-relaxed">
-                    <KaTeXRenderer content={q.content} />
+                  <div className="min-w-0 space-y-3">
+                    <div className="text-xs font-medium text-slate-800 dark:text-neutral-100 leading-relaxed">
+                      <KaTeXRenderer content={q.content} />
+                    </div>
+
+                    <QuestionImagesGallery
+                      images={q.images}
+                      fallbackUrl={q.image_url}
+                      maxHeightClass="max-h-48"
+                    />
                   </div>
 
-                  <QuestionImagesGallery
-                    images={q.images}
-                    fallbackUrl={q.image_url}
-                    maxHeightClass="max-h-48"
-                  />
-
-                  {/* Options */}
-                  <RadioGroup
-                    value={selectedVal}
-                    onValueChange={(val) => {
-                      setMcqAnswers((prev) => ({
+                  {q.type === 'true_false_group' ? (
+                    <TrueFalseAnswerTable
+                      questionId={qId}
+                      options={q.options}
+                      answers={typeof answer === 'object' ? answer : undefined}
+                      onChange={(label, value) => setMcqAnswers((prev) => ({
                         ...prev,
-                        [qId]: val,
-                      }))
-                    }}
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1"
-                  >
-                    {q.options?.map((opt: any) => {
-                      const isChosen = selectedVal === opt.label
-                      return (
-                        <label
-                          key={opt.id || opt.label}
-                          className={`flex items-center gap-3 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                            isChosen
-                              ? 'bg-blue-50 dark:bg-orange-500/20 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-200 shadow-xs'
-                              : 'bg-white dark:bg-neutral-900/90 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-200'
-                          }`}
-                        >
-                          <RadioGroupItem value={opt.label} id={`opt-${qId}-${opt.label}`} />
-                          <span className="font-bold text-xs text-slate-600 dark:text-neutral-300">{opt.label}.</span>
-                          <span className="flex-1 space-y-1.5">
-                            {opt.content && <KaTeXRenderer content={opt.content} />}
-                            {opt.image_url && (
-                              <img
-                                src={opt.image_url}
-                                alt={`Đáp án ${opt.label}`}
-                                className="max-h-32 max-w-full object-contain rounded border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
-                              />
+                        [qId]: { ...(typeof prev[qId] === 'object' ? prev[qId] : {}), [label]: value },
+                      }))}
+                    />
+                  ) : q.type === 'short_answer' ? (
+                    <Input
+                      aria-label={`Câu trả lời ngắn cho câu ${idx + 1}`}
+                      value={selectedVal}
+                      onChange={(e) => setMcqAnswers((prev) => ({ ...prev, [qId]: e.target.value }))}
+                      placeholder="Nhập câu trả lời"
+                    />
+                  ) : (
+                    <RadioGroup
+                      value={selectedVal}
+                      onValueChange={(val) => {
+                        setMcqAnswers((prev) => ({
+                          ...prev,
+                          [qId]: val,
+                        }))
+                      }}
+                      className={q.type === 'true_false' ? 'grid grid-cols-2 gap-2 pt-1' : 'grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1'}
+                    >
+                      {q.options?.map((opt: any) => {
+                        const isChosen = selectedVal === opt.label
+                        return (
+                          <label
+                            key={opt.id || opt.label}
+                            className={`flex items-center gap-3 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                              isChosen
+                                ? 'bg-blue-50 dark:bg-orange-500/20 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-200 shadow-xs'
+                                : 'bg-white dark:bg-neutral-900/90 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-200'
+                            }`}
+                          >
+                            <RadioGroupItem value={opt.label} id={`opt-${qId}-${opt.label}`} />
+                            {q.type !== 'true_false' && (
+                              <span className="font-bold text-xs text-slate-600 dark:text-neutral-300">{opt.label}.</span>
                             )}
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </RadioGroup>
+                            <span className="flex-1 space-y-1.5">
+                              {opt.content && <KaTeXRenderer content={opt.content} />}
+                              {opt.image_url && (
+                                <img
+                                  src={opt.image_url}
+                                  alt={`Đáp án ${opt.label}`}
+                                  className="max-h-32 max-w-full object-contain rounded border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
+                                />
+                              )}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </RadioGroup>
+                  )}
                 </div>
+                </Fragment>
               )
             })}
           </div>
@@ -734,7 +797,7 @@ export default function StudentAssignmentsPage() {
                   ? 'Đang lưu...'
                   : activeAssignment?.my_submission?.status === 'submitted'
                   ? 'Cập nhật bài làm'
-                  : 'Nộp bài trắc nghiệm'}
+                  : 'Nộp bài'}
               </Button>
             </div>
           </DialogFooter>
@@ -802,6 +865,10 @@ export default function StudentAssignmentsPage() {
                             <Badge className="bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-none text-[10px] gap-1">
                               <CheckCircle2 className="h-3 w-3" /> Đúng (+{q.score}đ)
                             </Badge>
+                          ) : q.score > 0 ? (
+                            <Badge variant="outline" className="border-amber-400 text-amber-800 dark:text-amber-300">
+                              Đúng một phần (+{q.score}đ)
+                            </Badge>
                           ) : (
                             <Badge className="bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400 border-none text-[10px] gap-1">
                               <XCircle className="h-3 w-3" /> Sai (0đ)
@@ -824,6 +891,9 @@ export default function StudentAssignmentsPage() {
                     <div className="text-xs text-slate-800 dark:text-neutral-100 font-medium">
                       <KaTeXRenderer content={q.content} />
                     </div>
+                    {isGraded && (q.type === 'true_false_group' || q.type === 'short_answer') && (
+                      <p className="mt-2 text-xs">Câu trả lời của bạn: {q.student_answer || 'Chưa trả lời'}</p>
+                    )}
 
                     {/* Options list */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">

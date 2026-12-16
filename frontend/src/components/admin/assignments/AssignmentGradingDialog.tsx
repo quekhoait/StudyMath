@@ -223,6 +223,12 @@ export function AssignmentGradingDialog({
                               )}
 
                               {/* Lựa chọn của câu hỏi */}
+                              {(q.type === 'true_false_group' || q.type === 'short_answer') && (
+                                <div className="mt-2 space-y-1">
+                                  <p>Học sinh trả lời: {q.student_answer || 'Chưa trả lời'}</p>
+                                  <p>Đáp án: {q.correct_answer}</p>
+                                </div>
+                              )}
                               {q.options && q.options.length > 0 && (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                                   {q.options.map((opt: any) => {

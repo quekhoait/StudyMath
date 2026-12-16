@@ -15,7 +15,11 @@ import {
 } from 'lucide-react'
 import { useMathKeyboard } from './MathKeyboardContext'
 import { KaTeXRenderer } from './KaTeXRenderer'
-import { SpatialGeometry3D } from './SpatialGeometry3D'
+import dynamic from 'next/dynamic'
+
+const SpatialGeometry3D = dynamic(() => import('./SpatialGeometry3D').then(mod => mod.SpatialGeometry3D), {
+  loading: () => <p role="status">Đang tải công cụ vẽ hình…</p>,
+})
 
 interface MathKey {
   id: string
@@ -27,6 +31,281 @@ interface MathKey {
   wrapSuffix?: string
   description?: string
 }
+
+// Nhóm phím: Đại số & Số mũ (Bấm là nhảy thẳng vào ô nhập, bôi đen sẵn placeholder để gõ sửa ngay!)
+const algebraKeys: MathKey[] = [
+  {
+    id: 'sqrt',
+    label: '\\sqrt{x}',
+    insert: '\\sqrt{x}',
+    cursorOffset: 6, // Vị trí chữ 'x'
+    selectLength: 1, // Bôi đen chữ 'x' như 1 ô nhập để gõ đè y-2 ngay lập tức!
+    description: 'Căn bậc hai',
+  },
+  {
+    id: 'frac',
+    label: '\\frac{a}{b}',
+    insert: '\\frac{a}{b}',
+    cursorOffset: 6,
+    selectLength: 1, // Bôi đen 'a' ở tử số để gõ ngay!
+    description: 'Phân số',
+  },
+  {
+    id: 'pow2',
+    label: 'x^2',
+    insert: 'x^{2}',
+    wrapPrefix: '',
+    wrapSuffix: '^{2}',
+    description: 'Bình phương',
+  },
+  {
+    id: 'pow3',
+    label: 'x^3',
+    insert: 'x^{3}',
+    wrapPrefix: '',
+    wrapSuffix: '^{3}',
+    description: 'Lập phương',
+  },
+  {
+    id: 'powN',
+    label: 'x^n',
+    insert: 'x^{n}',
+    wrapPrefix: '',
+    wrapSuffix: '^{n}',
+    cursorOffset: 3,
+    selectLength: 1, // Bôi đen 'n' để người dùng gõ số mũ bất kỳ
+    description: 'Số mũ n',
+  },
+  {
+    id: 'sub1',
+    label: 'x_1',
+    insert: 'x_{1}',
+    wrapPrefix: '',
+    wrapSuffix: '_{1}',
+    description: 'Chỉ số dưới 1',
+  },
+  {
+    id: 'sub2',
+    label: 'x_2',
+    insert: 'x_{2}',
+    wrapPrefix: '',
+    wrapSuffix: '_{2}',
+    description: 'Chỉ số dưới 2',
+  },
+  {
+    id: 'subN',
+    label: 'x_n',
+    insert: 'x_{n}',
+    wrapPrefix: '',
+    wrapSuffix: '_{n}',
+    cursorOffset: 3,
+    selectLength: 1, // Bôi đen 'n'
+    description: 'Chỉ số dưới n',
+  },
+  {
+    id: 'sqrt3',
+    label: '\\sqrt[3]{x}',
+    insert: '\\sqrt[3]{x}',
+    cursorOffset: 9,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Căn bậc ba',
+  },
+  {
+    id: 'sqrtN',
+    label: '\\sqrt[n]{x}',
+    insert: '\\sqrt[n]{x}',
+    cursorOffset: 9,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Căn bậc n',
+  },
+  {
+    id: 'paren',
+    label: '(x)',
+    insert: '\\left( x \\right)',
+    cursorOffset: 7,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Ngoặc tròn',
+  },
+  {
+    id: 'bracket',
+    label: '[x]',
+    insert: '\\left[ x \\right]',
+    cursorOffset: 7,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Ngoặc vuông',
+  },
+  {
+    id: 'brace',
+    label: '\\{x\\}',
+    insert: '\\left\\{ x \\right\\}',
+    cursorOffset: 8,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Ngoặc nhọn',
+  },
+  {
+    id: 'abs',
+    label: '|x|',
+    insert: '\\left| x \\right|',
+    cursorOffset: 7,
+    selectLength: 1, // Bôi đen 'x'
+    description: 'Giá trị tuyệt đối',
+  },
+]
+
+// Nhóm phím: Phép tính & So sánh
+const operatorKeys: MathKey[] = [
+  { id: 'plus', label: '+', insert: ' + ', description: 'Cộng' },
+  { id: 'minus', label: '-', insert: ' - ', description: 'Trừ' },
+  { id: 'pm', label: '\\pm', insert: '\\pm ', description: 'Cộng trừ' },
+  { id: 'mp', label: '\\mp', insert: '\\mp ', description: 'Trừ cộng' },
+  { id: 'times', label: '\\times', insert: ' \\times ', description: 'Nhân (x)' },
+  { id: 'cdot', label: '\\cdot', insert: ' \\cdot ', description: 'Nhân (chấm)' },
+  { id: 'div', label: '\\div', insert: ' \\div ', description: 'Chia' },
+  { id: 'colon', label: ':', insert: ' : ', description: 'Tỉ số' },
+  { id: 'equal', label: '=', insert: ' = ', description: 'Bằng' },
+  { id: 'ne', label: '\\neq', insert: ' \\neq ', description: 'Khác' },
+  { id: 'lt', label: '<', insert: ' < ', description: 'Nhỏ hơn' },
+  { id: 'gt', label: '>', insert: ' > ', description: 'Lớn hơn' },
+  { id: 'le', label: '\\le', insert: ' \\le ', description: 'Nhỏ hơn hoặc bằng' },
+  { id: 'ge', label: '\\ge', insert: ' \\ge ', description: 'Lớn hơn hoặc bằng' },
+  { id: 'approx', label: '\\approx', insert: ' \\approx ', description: 'Xấp xỉ' },
+  { id: 'equiv', label: '\\equiv', insert: ' \\equiv ', description: 'Đồng nhất' },
+  { id: 'infty', label: '\\infty', insert: '\\infty', description: 'Vô cực' },
+  { id: 'percent', label: '\\%', insert: '\\%', description: 'Phần trăm' },
+]
+
+// Nhóm phím: Hình học & Vectơ
+const geometryKeys: MathKey[] = [
+  {
+    id: 'angle_hat',
+    label: '\\widehat{ABC}',
+    insert: '\\widehat{ABC}',
+    cursorOffset: 9,
+    selectLength: 3, // Bôi đen 'ABC'
+    description: 'Góc có mũ',
+  },
+  {
+    id: 'triangle',
+    label: '\\Delta ABC',
+    insert: '\\Delta ABC',
+    cursorOffset: 7,
+    selectLength: 3, // Bôi đen 'ABC'
+    description: 'Tam giác ABC',
+  },
+  {
+    id: 'vec',
+    label: '\\vec{AB}',
+    insert: '\\vec{AB}',
+    cursorOffset: 5,
+    selectLength: 2, // Bôi đen 'AB'
+    description: 'Vectơ AB',
+  },
+  {
+    id: 'degree',
+    label: '90^\\circ',
+    insert: '90^\\circ',
+    wrapPrefix: '',
+    wrapSuffix: '^\\circ',
+    cursorOffset: 0,
+    selectLength: 2,
+    description: 'Độ (°)',
+  },
+  { id: 'perp', label: '\\perp', insert: ' \\perp ', description: 'Vuông góc' },
+  { id: 'parallel', label: '\\parallel', insert: ' \\parallel ', description: 'Song song' },
+  { id: 'sim', label: '\\sim', insert: ' \\sim ', description: 'Đồng dạng' },
+  { id: 'cong', label: '\\cong', insert: ' \\cong ', description: 'Bằng nhau (hình)' },
+  { id: 'pi', label: '\\pi', insert: '\\pi', description: 'Số Pi' },
+  { id: 'angle_sym', label: '\\angle A', insert: '\\angle A', description: 'Ký hiệu góc' },
+]
+
+// Nhóm phím: Hệ phương trình & Biểu thức
+const systemKeys: MathKey[] = [
+  {
+    id: 'cases2',
+    label: '\\begin{cases} ax+by=c \\\\ dx+ey=f \\end{cases}',
+    insert: '\\begin{cases} ax + by = c \\\\ dx + ey = f \\end{cases}',
+    cursorOffset: 14,
+    selectLength: 11, // Bôi đen 'ax + by = c' để gõ ngay phương trình 1!
+    description: 'Hệ 2 phương trình',
+  },
+  {
+    id: 'cases3',
+    label: '\\begin{cases} PT_1 \\\\ PT_2 \\\\ PT_3 \\end{cases}',
+    insert: '\\begin{cases} a_1x + b_1y + c_1z = d_1 \\\\ a_2x + b_2y + c_2z = d_2 \\\\ a_3x + b_3y + c_3z = d_3 \\end{cases}',
+    cursorOffset: 14,
+    selectLength: 21,
+    description: 'Hệ 3 phương trình',
+  },
+  {
+    id: 'brackets_or',
+    label: '\\left[ \\begin{array}{l} x=a \\\\ x=b \\end{array} \\right.',
+    insert: '\\left[ \\begin{array}{l} x = a \\\\ x = b \\end{array} \\right.',
+    cursorOffset: 25,
+    selectLength: 5, // Bôi đen 'x = a'
+    description: 'Hoặc [ x = a',
+  },
+  {
+    id: 'hang_dang_thuc_1',
+    label: '(a+b)^2',
+    insert: '(a + b)^2 = a^2 + 2ab + b^2',
+    cursorOffset: 1,
+    selectLength: 5,
+    description: 'Bình phương một tổng',
+  },
+  {
+    id: 'hang_dang_thuc_2',
+    label: 'a^2-b^2',
+    insert: 'a^2 - b^2 = (a - b)(a + b)',
+    cursorOffset: 0,
+    selectLength: 7,
+    description: 'Hiệu hai bình phương',
+  },
+]
+
+// Nhóm phím: Tập hợp & Logic
+const setKeys: MathKey[] = [
+  { id: 'in', label: '\\in', insert: ' \\in ', description: 'Thuộc' },
+  { id: 'notin', label: '\\notin', insert: ' \\notin ', description: 'Không thuộc' },
+  { id: 'subset', label: '\\subset', insert: ' \\subset ', description: 'Tập con' },
+  { id: 'cup', label: '\\cup', insert: ' \\cup ', description: 'Hợp' },
+  { id: 'cap', label: '\\cap', insert: ' \\cap ', description: 'Giao' },
+  { id: 'setminus', label: '\\setminus', insert: ' \\setminus ', description: 'Hiệu' },
+  { id: 'emptyset', label: '\\varnothing', insert: '\\varnothing', description: 'Tập rỗng' },
+  { id: 'implies', label: '\\implies', insert: ' \\implies ', description: 'Suy ra' },
+  { id: 'iff', label: '\\iff', insert: ' \\iff ', description: 'Tương đương' },
+  { id: 'forall', label: '\\forall', insert: '\\forall ', description: 'Với mọi' },
+  { id: 'exists', label: '\\exists', insert: '\\exists ', description: 'Tồn tại' },
+  { id: 'real', label: '\\mathbb{R}', insert: '\\mathbb{R}', description: 'Tập số thực' },
+  { id: 'natural', label: '\\mathbb{N}', insert: '\\mathbb{N}', description: 'Tập số tự nhiên' },
+  { id: 'integer', label: '\\mathbb{Z}', insert: '\\mathbb{Z}', description: 'Tập số nguyên' },
+  { id: 'rational', label: '\\mathbb{Q}', insert: '\\mathbb{Q}', description: 'Tập số hữu tỉ' },
+]
+
+// Nhóm phím: Ký tự Hy Lạp
+const greekKeys: MathKey[] = [
+  { id: 'alpha', label: '\\alpha', insert: '\\alpha', description: 'Alpha' },
+  { id: 'beta', label: '\\beta', insert: '\\beta', description: 'Beta' },
+  { id: 'gamma', label: '\\gamma', insert: '\\gamma', description: 'Gamma' },
+  { id: 'Delta', label: '\\Delta', insert: '\\Delta', description: 'Delta lớn' },
+  { id: 'delta', label: '\\delta', insert: '\\delta', description: 'Delta nhỏ' },
+  { id: 'theta', label: '\\theta', insert: '\\theta', description: 'Theta' },
+  { id: 'lambda', label: '\\lambda', insert: '\\lambda', description: 'Lambda' },
+  { id: 'mu', label: '\\mu', insert: '\\mu', description: 'Mu' },
+  { id: 'pi_gr', label: '\\pi', insert: '\\pi', description: 'Pi' },
+  { id: 'sigma', label: '\\sigma', insert: '\\sigma', description: 'Sigma' },
+  { id: 'omega', label: '\\omega', insert: '\\omega', description: 'Omega' },
+  { id: 'Omega_gr', label: '\\Omega', insert: '\\Omega', description: 'Omega lớn' },
+]
+
+const tabs = [
+  { id: 'algebra', title: 'Đại số', icon: '📐', keys: algebraKeys },
+  { id: 'operators', title: 'Phép tính', icon: '➕', keys: operatorKeys },
+  { id: 'geometry', title: 'Hình học', icon: '📏', keys: geometryKeys },
+  { id: 'spatial3d', title: 'Hình 2D/3D', icon: '🧊', keys: [] as MathKey[] },
+  { id: 'system', title: 'Hệ PT', icon: '🔢', keys: systemKeys },
+  { id: 'sets', title: 'Tập hợp', icon: '🎯', keys: setKeys },
+  { id: 'greek', title: 'Hy Lạp', icon: '𝛂', keys: greekKeys },
+]
 
 export function MathVirtualKeyboard() {
   const {
@@ -80,14 +359,17 @@ export function MathVirtualKeyboard() {
   }, [])
 
   useEffect(() => {
+    if (!isOpen) return
     const handleResize = () => {
       setPos((prev) => clampPos(prev.x, prev.y, isMinimized))
     }
+    handleResize()
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
-  }, [isMinimized])
+  }, [isMinimized, isOpen])
 
   useEffect(() => {
+    if (!isOpen) return
     const handlePointerMove = (e: PointerEvent) => {
       if (!dragStateRef.current.dragging) return
       const dx = e.clientX - dragStateRef.current.startX
@@ -101,11 +383,12 @@ export function MathVirtualKeyboard() {
     window.addEventListener('pointerup', handlePointerUp)
     window.addEventListener('pointercancel', handlePointerUp)
     return () => {
+      dragStateRef.current.dragging = false
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
       window.removeEventListener('pointercancel', handlePointerUp)
     }
-  }, [isMinimized])
+  }, [isMinimized, isOpen])
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Chỉ bắt đầu kéo khi nhấn trực tiếp vào vùng header (không phải nút bấm con)
@@ -121,8 +404,9 @@ export function MathVirtualKeyboard() {
   }
 
   useEffect(() => {
+    if (!isOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         closeKeyboard()
       }
     }
@@ -131,281 +415,6 @@ export function MathVirtualKeyboard() {
   }, [isOpen, closeKeyboard])
 
   if (!isOpen || !mounted) return null
-
-  // Nhóm phím: Đại số & Số mũ (Bấm là nhảy thẳng vào ô nhập, bôi đen sẵn placeholder để gõ sửa ngay!)
-  const algebraKeys: MathKey[] = [
-    {
-      id: 'sqrt',
-      label: '\\sqrt{x}',
-      insert: '\\sqrt{x}',
-      cursorOffset: 6, // Vị trí chữ 'x'
-      selectLength: 1, // Bôi đen chữ 'x' như 1 ô nhập để gõ đè y-2 ngay lập tức!
-      description: 'Căn bậc hai',
-    },
-    {
-      id: 'frac',
-      label: '\\frac{a}{b}',
-      insert: '\\frac{a}{b}',
-      cursorOffset: 6,
-      selectLength: 1, // Bôi đen 'a' ở tử số để gõ ngay!
-      description: 'Phân số',
-    },
-    {
-      id: 'pow2',
-      label: 'x^2',
-      insert: 'x^{2}',
-      wrapPrefix: '',
-      wrapSuffix: '^{2}',
-      description: 'Bình phương',
-    },
-    {
-      id: 'pow3',
-      label: 'x^3',
-      insert: 'x^{3}',
-      wrapPrefix: '',
-      wrapSuffix: '^{3}',
-      description: 'Lập phương',
-    },
-    {
-      id: 'powN',
-      label: 'x^n',
-      insert: 'x^{n}',
-      wrapPrefix: '',
-      wrapSuffix: '^{n}',
-      cursorOffset: 3,
-      selectLength: 1, // Bôi đen 'n' để người dùng gõ số mũ bất kỳ
-      description: 'Số mũ n',
-    },
-    {
-      id: 'sub1',
-      label: 'x_1',
-      insert: 'x_{1}',
-      wrapPrefix: '',
-      wrapSuffix: '_{1}',
-      description: 'Chỉ số dưới 1',
-    },
-    {
-      id: 'sub2',
-      label: 'x_2',
-      insert: 'x_{2}',
-      wrapPrefix: '',
-      wrapSuffix: '_{2}',
-      description: 'Chỉ số dưới 2',
-    },
-    {
-      id: 'subN',
-      label: 'x_n',
-      insert: 'x_{n}',
-      wrapPrefix: '',
-      wrapSuffix: '_{n}',
-      cursorOffset: 3,
-      selectLength: 1, // Bôi đen 'n'
-      description: 'Chỉ số dưới n',
-    },
-    {
-      id: 'sqrt3',
-      label: '\\sqrt[3]{x}',
-      insert: '\\sqrt[3]{x}',
-      cursorOffset: 9,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Căn bậc ba',
-    },
-    {
-      id: 'sqrtN',
-      label: '\\sqrt[n]{x}',
-      insert: '\\sqrt[n]{x}',
-      cursorOffset: 9,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Căn bậc n',
-    },
-    {
-      id: 'paren',
-      label: '(x)',
-      insert: '\\left( x \\right)',
-      cursorOffset: 7,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Ngoặc tròn',
-    },
-    {
-      id: 'bracket',
-      label: '[x]',
-      insert: '\\left[ x \\right]',
-      cursorOffset: 7,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Ngoặc vuông',
-    },
-    {
-      id: 'brace',
-      label: '\\{x\\}',
-      insert: '\\left\\{ x \\right\\}',
-      cursorOffset: 8,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Ngoặc nhọn',
-    },
-    {
-      id: 'abs',
-      label: '|x|',
-      insert: '\\left| x \\right|',
-      cursorOffset: 7,
-      selectLength: 1, // Bôi đen 'x'
-      description: 'Giá trị tuyệt đối',
-    },
-  ]
-
-  // Nhóm phím: Phép tính & So sánh
-  const operatorKeys: MathKey[] = [
-    { id: 'plus', label: '+', insert: ' + ', description: 'Cộng' },
-    { id: 'minus', label: '-', insert: ' - ', description: 'Trừ' },
-    { id: 'pm', label: '\\pm', insert: '\\pm ', description: 'Cộng trừ' },
-    { id: 'mp', label: '\\mp', insert: '\\mp ', description: 'Trừ cộng' },
-    { id: 'times', label: '\\times', insert: ' \\times ', description: 'Nhân (x)' },
-    { id: 'cdot', label: '\\cdot', insert: ' \\cdot ', description: 'Nhân (chấm)' },
-    { id: 'div', label: '\\div', insert: ' \\div ', description: 'Chia' },
-    { id: 'colon', label: ':', insert: ' : ', description: 'Tỉ số' },
-    { id: 'equal', label: '=', insert: ' = ', description: 'Bằng' },
-    { id: 'ne', label: '\\neq', insert: ' \\neq ', description: 'Khác' },
-    { id: 'lt', label: '<', insert: ' < ', description: 'Nhỏ hơn' },
-    { id: 'gt', label: '>', insert: ' > ', description: 'Lớn hơn' },
-    { id: 'le', label: '\\le', insert: ' \\le ', description: 'Nhỏ hơn hoặc bằng' },
-    { id: 'ge', label: '\\ge', insert: ' \\ge ', description: 'Lớn hơn hoặc bằng' },
-    { id: 'approx', label: '\\approx', insert: ' \\approx ', description: 'Xấp xỉ' },
-    { id: 'equiv', label: '\\equiv', insert: ' \\equiv ', description: 'Đồng nhất' },
-    { id: 'infty', label: '\\infty', insert: '\\infty', description: 'Vô cực' },
-    { id: 'percent', label: '\\%', insert: '\\%', description: 'Phần trăm' },
-  ]
-
-  // Nhóm phím: Hình học & Vectơ
-  const geometryKeys: MathKey[] = [
-    {
-      id: 'angle_hat',
-      label: '\\widehat{ABC}',
-      insert: '\\widehat{ABC}',
-      cursorOffset: 9,
-      selectLength: 3, // Bôi đen 'ABC'
-      description: 'Góc có mũ',
-    },
-    {
-      id: 'triangle',
-      label: '\\Delta ABC',
-      insert: '\\Delta ABC',
-      cursorOffset: 7,
-      selectLength: 3, // Bôi đen 'ABC'
-      description: 'Tam giác ABC',
-    },
-    {
-      id: 'vec',
-      label: '\\vec{AB}',
-      insert: '\\vec{AB}',
-      cursorOffset: 5,
-      selectLength: 2, // Bôi đen 'AB'
-      description: 'Vectơ AB',
-    },
-    {
-      id: 'degree',
-      label: '90^\\circ',
-      insert: '90^\\circ',
-      wrapPrefix: '',
-      wrapSuffix: '^\\circ',
-      cursorOffset: 0,
-      selectLength: 2,
-      description: 'Độ (°)',
-    },
-    { id: 'perp', label: '\\perp', insert: ' \\perp ', description: 'Vuông góc' },
-    { id: 'parallel', label: '\\parallel', insert: ' \\parallel ', description: 'Song song' },
-    { id: 'sim', label: '\\sim', insert: ' \\sim ', description: 'Đồng dạng' },
-    { id: 'cong', label: '\\cong', insert: ' \\cong ', description: 'Bằng nhau (hình)' },
-    { id: 'pi', label: '\\pi', insert: '\\pi', description: 'Số Pi' },
-    { id: 'angle_sym', label: '\\angle A', insert: '\\angle A', description: 'Ký hiệu góc' },
-  ]
-
-  // Nhóm phím: Hệ phương trình & Biểu thức
-  const systemKeys: MathKey[] = [
-    {
-      id: 'cases2',
-      label: '\\begin{cases} ax+by=c \\\\ dx+ey=f \\end{cases}',
-      insert: '\\begin{cases} ax + by = c \\\\ dx + ey = f \\end{cases}',
-      cursorOffset: 14,
-      selectLength: 11, // Bôi đen 'ax + by = c' để gõ ngay phương trình 1!
-      description: 'Hệ 2 phương trình',
-    },
-    {
-      id: 'cases3',
-      label: '\\begin{cases} PT_1 \\\\ PT_2 \\\\ PT_3 \\end{cases}',
-      insert: '\\begin{cases} a_1x + b_1y + c_1z = d_1 \\\\ a_2x + b_2y + c_2z = d_2 \\\\ a_3x + b_3y + c_3z = d_3 \\end{cases}',
-      cursorOffset: 14,
-      selectLength: 21,
-      description: 'Hệ 3 phương trình',
-    },
-    {
-      id: 'brackets_or',
-      label: '\\left[ \\begin{array}{l} x=a \\\\ x=b \\end{array} \\right.',
-      insert: '\\left[ \\begin{array}{l} x = a \\\\ x = b \\end{array} \\right.',
-      cursorOffset: 25,
-      selectLength: 5, // Bôi đen 'x = a'
-      description: 'Hoặc [ x = a',
-    },
-    {
-      id: 'hang_dang_thuc_1',
-      label: '(a+b)^2',
-      insert: '(a + b)^2 = a^2 + 2ab + b^2',
-      cursorOffset: 1,
-      selectLength: 5,
-      description: 'Bình phương một tổng',
-    },
-    {
-      id: 'hang_dang_thuc_2',
-      label: 'a^2-b^2',
-      insert: 'a^2 - b^2 = (a - b)(a + b)',
-      cursorOffset: 0,
-      selectLength: 7,
-      description: 'Hiệu hai bình phương',
-    },
-  ]
-
-  // Nhóm phím: Tập hợp & Logic
-  const setKeys: MathKey[] = [
-    { id: 'in', label: '\\in', insert: ' \\in ', description: 'Thuộc' },
-    { id: 'notin', label: '\\notin', insert: ' \\notin ', description: 'Không thuộc' },
-    { id: 'subset', label: '\\subset', insert: ' \\subset ', description: 'Tập con' },
-    { id: 'cup', label: '\\cup', insert: ' \\cup ', description: 'Hợp' },
-    { id: 'cap', label: '\\cap', insert: ' \\cap ', description: 'Giao' },
-    { id: 'setminus', label: '\\setminus', insert: ' \\setminus ', description: 'Hiệu' },
-    { id: 'emptyset', label: '\\varnothing', insert: '\\varnothing', description: 'Tập rỗng' },
-    { id: 'implies', label: '\\implies', insert: ' \\implies ', description: 'Suy ra' },
-    { id: 'iff', label: '\\iff', insert: ' \\iff ', description: 'Tương đương' },
-    { id: 'forall', label: '\\forall', insert: '\\forall ', description: 'Với mọi' },
-    { id: 'exists', label: '\\exists', insert: '\\exists ', description: 'Tồn tại' },
-    { id: 'real', label: '\\mathbb{R}', insert: '\\mathbb{R}', description: 'Tập số thực' },
-    { id: 'natural', label: '\\mathbb{N}', insert: '\\mathbb{N}', description: 'Tập số tự nhiên' },
-    { id: 'integer', label: '\\mathbb{Z}', insert: '\\mathbb{Z}', description: 'Tập số nguyên' },
-    { id: 'rational', label: '\\mathbb{Q}', insert: '\\mathbb{Q}', description: 'Tập số hữu tỉ' },
-  ]
-
-  // Nhóm phím: Ký tự Hy Lạp
-  const greekKeys: MathKey[] = [
-    { id: 'alpha', label: '\\alpha', insert: '\\alpha', description: 'Alpha' },
-    { id: 'beta', label: '\\beta', insert: '\\beta', description: 'Beta' },
-    { id: 'gamma', label: '\\gamma', insert: '\\gamma', description: 'Gamma' },
-    { id: 'Delta', label: '\\Delta', insert: '\\Delta', description: 'Delta lớn' },
-    { id: 'delta', label: '\\delta', insert: '\\delta', description: 'Delta nhỏ' },
-    { id: 'theta', label: '\\theta', insert: '\\theta', description: 'Theta' },
-    { id: 'lambda', label: '\\lambda', insert: '\\lambda', description: 'Lambda' },
-    { id: 'mu', label: '\\mu', insert: '\\mu', description: 'Mu' },
-    { id: 'pi_gr', label: '\\pi', insert: '\\pi', description: 'Pi' },
-    { id: 'sigma', label: '\\sigma', insert: '\\sigma', description: 'Sigma' },
-    { id: 'omega', label: '\\omega', insert: '\\omega', description: 'Omega' },
-    { id: 'Omega_gr', label: '\\Omega', insert: '\\Omega', description: 'Omega lớn' },
-  ]
-
-  const tabs = [
-    { id: 'algebra', title: 'Đại số', icon: '📐', keys: algebraKeys },
-    { id: 'operators', title: 'Phép tính', icon: '➕', keys: operatorKeys },
-    { id: 'geometry', title: 'Hình học', icon: '📏', keys: geometryKeys },
-    { id: 'spatial3d', title: 'Hình 2D/3D', icon: '🧊', keys: [] as MathKey[] },
-    { id: 'system', title: 'Hệ PT', icon: '🔢', keys: systemKeys },
-    { id: 'sets', title: 'Tập hợp', icon: '🎯', keys: setKeys },
-    { id: 'greek', title: 'Hy Lạp', icon: '𝛂', keys: greekKeys },
-  ]
 
   const currentTabObj = tabs.find((t) => t.id === activeTab) || tabs[0]
 

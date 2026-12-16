@@ -1,3 +1,6 @@
+import { Fragment } from 'react'
+import { getExamSectionHeading, getExamSectionType } from '@/lib/examSections'
+import { getQuestionTypeLabel } from '@/lib/utils'
 import {
   Dialog,
   DialogContent,
@@ -185,8 +188,15 @@ export function ExamDetailDialog({
               {examDetail.questions && examDetail.questions.length > 0 ? (
                 examDetail.questions.map((q: any, idx: number) => {
                   const isEssay = q.type === 'essay'
+                  const startsSection = q.section_index != null && q.section_index !== examDetail.questions[idx - 1]?.section_index
                   return (
-                    <div key={q.id || idx} className="border border-slate-200 dark:border-neutral-800 rounded-xl p-4 bg-white dark:bg-neutral-950/60 space-y-3 shadow-xs">
+                    <Fragment key={q.id || idx}>
+                      {startsSection && (
+                        <h3 className="pt-2 text-sm font-semibold">
+                          {getExamSectionHeading(q.section_index, getExamSectionType(q), q.section_title)}
+                        </h3>
+                      )}
+                    <div className="border border-slate-200 dark:border-neutral-800 rounded-xl p-4 bg-white dark:bg-neutral-950/60 space-y-3 shadow-xs">
                       {/* Header câu hỏi */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -194,7 +204,7 @@ export function ExamDetailDialog({
                             Câu {q.order_index || idx + 1}:
                           </span>
                           <Badge variant="outline" className="text-[10px] dark:border-neutral-700 dark:text-neutral-300">
-                            {isEssay ? 'Tự luận' : 'Trắc nghiệm'}
+                            {getQuestionTypeLabel(q.type)}
                           </Badge>
                         </div>
                         <Badge className="bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/30 text-xs font-bold">
@@ -228,7 +238,7 @@ export function ExamDetailDialog({
                             >
                               <div className="flex items-start gap-2 min-w-0">
                                 <span className="w-5 h-5 rounded-full bg-slate-200/80 dark:bg-neutral-800 flex items-center justify-center font-bold text-[10px] shrink-0 text-slate-700 dark:text-neutral-300 mt-0.5">
-                                  {opt.label}
+                                  {q.type === 'true_false_group' ? opt.label.toLowerCase() : opt.label}
                                 </span>
                                 <div className="text-xs space-y-1.5 min-w-0">
                                   {opt.content && <KaTeXRenderer content={opt.content} />}
@@ -241,7 +251,9 @@ export function ExamDetailDialog({
                                   )}
                                 </div>
                               </div>
-                              {opt.is_correct && (
+                              {q.type === 'true_false_group' ? (
+                                <span className="shrink-0 font-semibold">{opt.is_correct ? 'Đúng' : 'Sai'}</span>
+                              ) : opt.is_correct && (
                                 <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
                                   ✓ Đáp án đúng
                                 </span>
@@ -292,6 +304,7 @@ export function ExamDetailDialog({
                         </div>
                       )}
                     </div>
+                    </Fragment>
                   )
                 })
               ) : examDetail.pdf_url ? (

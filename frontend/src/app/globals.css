@@ -5,6 +5,11 @@
 @tailwind components;
 @tailwind utilities;
 
+.question-editor-card {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 28rem;
+}
+
 @layer base {
   :root {
     /* Màu nền và chữ chính */

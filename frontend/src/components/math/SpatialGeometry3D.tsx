@@ -5,6 +5,7 @@ import { RotateCcw, Download, Copy, Tag, Ruler, Sparkles, Upload, Loader2, Box, 
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
 import { useAuthStore } from '@/stores/authStore'
+import { hasKeyForProvider } from '@/components/ai/AiProviderSelector'
 import { useMathKeyboard } from './MathKeyboardContext'
 
 export type GeometryDimension = '3d' | '2d'
@@ -286,7 +287,9 @@ function parseGeometryDescription(raw: string): {
 export function SpatialGeometry3D({ onInsertLatex }: SpatialGeometry3DProps) {
   const { hasImageTarget, importImageToTarget } = useMathKeyboard()
   const user = useAuthStore((s) => s.user)
-  const hasGeminiKey = Boolean(user?.has_gemini_api_key)
+  const provider = user?.ai_provider ?? 'gemini'
+
+  const hasApiKey = hasKeyForProvider(user, provider)
 
   const [dim, setDim] = useState<GeometryDimension>('3d')
   const [shape, setShape] = useState<AnyShapeId>('pyramid4')
@@ -332,8 +335,8 @@ export function SpatialGeometry3D({ onInsertLatex }: SpatialGeometry3DProps) {
 
   const handleDrawFromPrompt = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
-    if (!hasGeminiKey) {
-      toast.warning('Vui lòng cấu hình Gemini API Key trong Hồ sơ để dùng tính năng vẽ hình từ mô tả.')
+    if (!hasApiKey) {
+      toast.warning('Vui lòng cấu hình API Key trong Hồ sơ để dùng tính năng vẽ hình từ mô tả.')
       return
     }
     if (!promptText.trim()) {
@@ -343,7 +346,9 @@ export function SpatialGeometry3D({ onInsertLatex }: SpatialGeometry3DProps) {
 
     setIsGenerating(true)
     try {
-      const res = await apiClient.post('/ai/generate-geometry', { description: promptText.trim() })
+      const res = await apiClient.post('/ai/generate-geometry', {
+        description: promptText.trim(),
+      }, { timeout: 70000 })
       const spec = res.data?.data
       if (spec?.shape && (spec?.dim === '2d' || spec?.dim === '3d')) {
         setDim(spec.dim)
@@ -971,30 +976,30 @@ export function SpatialGeometry3D({ onInsertLatex }: SpatialGeometry3DProps) {
         <input
           type="text"
           value={promptText}
-          disabled={!hasGeminiKey || isGenerating}
+          disabled={!hasApiKey || isGenerating}
           onChange={(e) => setPromptText(e.target.value)}
           onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
           placeholder={
-            hasGeminiKey
+            hasApiKey
               ? 'Mô tả hình (vd: Chóp S.ABCD, ΔABC vuông tại A...)'
-              : 'Cần cấu hình Gemini API Key để vẽ từ mô tả...'
+              : 'Cần cấu hình API Key để vẽ từ mô tả...'
           }
           className="flex-1 min-w-0 h-7 px-2 text-[11px] rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:border-indigo-500 select-text disabled:opacity-60 disabled:cursor-not-allowed"
         />
         <button
           type="submit"
-          disabled={!hasGeminiKey || isGenerating}
+          disabled={!hasApiKey || isGenerating}
           className={`h-7 px-2 rounded-md text-white text-[10px] font-bold shrink-0 flex items-center gap-1 transition-colors ${
-            !hasGeminiKey || isGenerating
+            !hasApiKey || isGenerating
               ? 'bg-purple-400 dark:bg-purple-800/50 opacity-60 cursor-not-allowed'
               : 'bg-purple-600 hover:bg-purple-700 cursor-pointer'
           }`}
           title={
-            hasGeminiKey
-              ? 'Tự động dựng hình theo mô tả bằng Gemini AI'
-              : 'Cần cấu hình Gemini API Key để sử dụng tính năng vẽ hình'
+            hasApiKey
+              ? 'Tự động dựng hình theo mô tả bằng AI'
+              : 'Cần cấu hình API Key để sử dụng tính năng vẽ hình'
           }
         >
           {isGenerating ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}

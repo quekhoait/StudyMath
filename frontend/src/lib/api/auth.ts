@@ -32,6 +32,8 @@ export interface UpdateProfileRequest {
   current_password?: string
   new_password?: string
   gemini_api_key?: string
+  ai_provider?: 'gemini' | 'groq'
+  groq_api_key?: string
 }
 
 /**

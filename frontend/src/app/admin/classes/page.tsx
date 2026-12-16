@@ -1,5 +1,6 @@
 'use client'
 
+import { createObjectiveQuestion, type AutoGradedQuestionType } from '@/components/admin/exams/ObjectiveAnswerEditor'
 import { useState, useEffect, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,7 +16,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { apiClient } from '@/lib/api/client'
+import { apiClient, PDF_SCAN_TIMEOUT_MS } from '@/lib/api/client'
 import { CreateClassDialog } from '@/components/admin/classes/CreateClassDialog'
 import { AddStudentDialog } from '@/components/admin/classes/AddStudentDialog'
 import { ClassStudentsTab } from '@/components/admin/classes/ClassStudentsTab'
@@ -132,7 +133,7 @@ export default function AdminClassesPage() {
     reader.readAsDataURL(file)
   }
 
-  // Quét file PDF bằng Gemini AI trong modal giao bài
+  // Quét file PDF bằng AI trong modal giao bài
   const handleScanPdfInClassModal = async (targetPdfParam?: { dataUrl: string; name: string }) => {
     const target = targetPdfParam || newExamPdfFile
     if (!target?.dataUrl) {
@@ -142,13 +143,13 @@ export default function AdminClassesPage() {
 
     try {
       setIsModalScanningAi(true)
-      toast.info('Trí tuệ nhân tạo Gemini đang quét file PDF, trích xuất trắc nghiệm & tự luận... Vui lòng đợi trong giây lát!')
+      toast.info('AI đang quét file PDF, trích xuất trắc nghiệm & tự luận... Vui lòng đợi trong giây lát!')
 
       const res = await apiClient.post('/ai/scan-pdf', {
         pdf_base64: target.dataUrl,
         pdf_url: target.dataUrl.startsWith('http') ? target.dataUrl : undefined,
       }, {
-        timeout: 120000,
+        timeout: PDF_SCAN_TIMEOUT_MS,
       })
 
       const data = res.data?.data
@@ -527,22 +528,17 @@ export default function AdminClassesPage() {
   }
 
   // Thêm/Xóa/Sửa câu hỏi TRẮC NGHIỆM khi tự soạn đề trong modal
-  const handleAddMcqQuestionInModal = () => {
-    const nextIdx = newMcqQuestions.length + 1
-    setNewMcqQuestions((prev) => [
-      ...prev,
-      {
-        content: `Câu ${nextIdx}: Nhập nội dung câu hỏi trắc nghiệm...`,
-        score: 1.0,
-        options: [
-          { label: 'A', content: '', is_correct: true },
-          { label: 'B', content: '', is_correct: false },
-          { label: 'C', content: '', is_correct: false },
-          { label: 'D', content: '', is_correct: false },
-        ],
-        solution: 'Hướng dẫn giải chi tiết...',
-      }
-    ])
+  const handleAddMcqQuestionInModal = (type: AutoGradedQuestionType) => {
+    setNewMcqQuestions((prev) => [...prev, createObjectiveQuestion(type)])
+  }
+
+  const handleSetStatementAnswerInModal = (questionIndex: number, optionIndex: number, value: boolean) => {
+    setNewMcqQuestions((prev) => prev.map((question, index) => index === questionIndex ? {
+      ...question,
+      options: question.options.map((option: any, index: number) =>
+        index === optionIndex ? { ...option, is_correct: value } : option
+      ),
+    } : question))
   }
 
   const handleRemoveMcqQuestionInModal = (index: number) => {
@@ -1100,6 +1096,7 @@ export default function AdminClassesPage() {
         handleUpdateMcqFieldInModal={handleUpdateMcqFieldInModal}
         handleUpdateMcqOptionInModal={handleUpdateMcqOptionInModal}
         handleSetCorrectMcqOptionInModal={handleSetCorrectMcqOptionInModal}
+        handleSetStatementAnswerInModal={handleSetStatementAnswerInModal}
         newEssayQuestions={newEssayQuestions}
         handleAddEssayQuestionInModal={handleAddEssayQuestionInModal}
         handleRemoveEssayQuestionInModal={handleRemoveEssayQuestionInModal}

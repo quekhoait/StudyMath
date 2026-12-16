@@ -13,6 +13,7 @@ import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 import { BrainCircuit, Send, Sparkles, User, RefreshCw, Lightbulb, BookOpen, Key } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
 import { useAuthStore } from '@/stores/authStore'
+import { hasKeyForProvider } from '@/components/ai/AiProviderSelector'
 import { toast } from 'sonner'
 
 interface Message {
@@ -23,7 +24,9 @@ interface Message {
 export default function AiTutorPage() {
   const router = useRouter()
   const { user } = useAuthStore()
-  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
+  const provider = user?.ai_provider ?? 'gemini'
+
+  const hasApiKey = hasKeyForProvider(user, provider)
 
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -48,7 +51,7 @@ export default function AiTutorPage() {
     if (!input.trim() || isLoading) return
 
     if (!hasApiKey) {
-      toast.error('Bạn cần cấu hình Gemini API Key trong trang Hồ sơ cá nhân trước khi sử dụng MathBot AI!', {
+      toast.error('Bạn cần cấu hình API Key trong trang Hồ sơ cá nhân trước khi sử dụng MathBot AI!', {
         action: {
           label: 'Đến Hồ sơ',
           onClick: () => router.push('/profile'),
@@ -67,7 +70,7 @@ export default function AiTutorPage() {
         message: userMsg,
         mode,
         history: messages.slice(-6),
-      })
+      }, { timeout: 70000 })
 
       if (res.data?.data?.content) {
         setMessages((prev) => [
@@ -77,8 +80,8 @@ export default function AiTutorPage() {
       }
     } catch (err: any) {
       const serverMsg = err.response?.data?.message || err.message
-      if (err.response?.data?.data?.requires_api_key || serverMsg?.includes('Gemini API Key')) {
-        toast.error('Vui lòng cấu hình Gemini API Key để tiếp tục!', {
+      if (err.response?.data?.data?.requires_api_key) {
+        toast.error('Vui lòng cấu hình API Key để tiếp tục!', {
           action: {
             label: 'Cập nhật Key',
             onClick: () => router.push('/profile'),
@@ -116,26 +119,30 @@ export default function AiTutorPage() {
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-neutral-50 flex items-center gap-2">
               MathBot AI – Trợ lý Giải Toán THCS
-              <Badge className="bg-purple-100 text-purple-700 dark:bg-orange-500/10 dark:text-orange-400 border-0 text-[10px]">Gemini 1.5</Badge>
+              <Badge className="bg-purple-100 text-purple-700 dark:bg-orange-500/10 dark:text-orange-400 border-0 text-[10px]">
+                {provider === 'groq' ? 'Groq' : 'Gemini'}
+              </Badge>
             </h1>
             <p className="text-xs text-slate-500 dark:text-neutral-400">Hướng dẫn tự giải, nhận diện công thức LaTeX thông minh</p>
           </div>
         </div>
 
-        {/* Mode Selector */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Chế độ:</span>
-          <Select value={mode} onValueChange={(val: any) => setMode(val)}>
-            <SelectTrigger className="w-40 text-xs h-9 bg-white dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-100">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-white dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-100">
-              <SelectItem value="guide">Hướng dẫn từng bước</SelectItem>
-              <SelectItem value="hint">Gợi ý phương pháp</SelectItem>
-              <SelectItem value="solve">Giải chi tiết</SelectItem>
-              <SelectItem value="explain">Giải thích lý thuyết</SelectItem>
-            </SelectContent>
-          </Select>
+        {/* Model + Mode Selector */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Chế độ:</span>
+            <Select value={mode} onValueChange={(val: any) => setMode(val)}>
+              <SelectTrigger className="w-40 text-xs h-9 bg-white dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-100">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-white dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-100">
+                <SelectItem value="guide">Hướng dẫn từng bước</SelectItem>
+                <SelectItem value="hint">Gợi ý phương pháp</SelectItem>
+                <SelectItem value="solve">Giải chi tiết</SelectItem>
+                <SelectItem value="explain">Giải thích lý thuyết</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -145,7 +152,7 @@ export default function AiTutorPage() {
           <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-300">
             <Sparkles className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
-              <p className="font-bold">Bạn chưa cấu hình Gemini API Key cá nhân</p>
+              <p className="font-bold">Bạn chưa cấu hình API Key cá nhân</p>
               <p className="text-[11px] text-amber-800/80 dark:text-amber-400/80">
                 Hãy gắn khóa API miễn phí từ Google để bắt đầu trò chuyện và nhận giải bài tập không giới hạn từ MathBot.
               </p>

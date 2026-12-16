@@ -1,6 +1,8 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from "axios"
 import type { ApiError } from "@/types"
 
+export const PDF_SCAN_TIMEOUT_MS = 300_000
+
 // Chuẩn hóa Base URL: tự động thêm /api nếu cấu hình biến môi trường chỉ có domain
 const getApiBaseUrl = () => {
   const envUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").trim()
@@ -51,6 +53,13 @@ apiClient.interceptors.response.use(
     return response
   },
   (error: AxiosError<ApiError>) => {
+    if (error.config?.url === "/ai/scan-pdf") {
+      if (error.response?.status === 504) return Promise.reject(error)
+      if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+        return Promise.reject(new Error("Quá thời gian chờ quét PDF. Vui lòng thử lại hoặc chia PDF thành các file nhỏ hơn."))
+      }
+    }
+
     if (!error.response) {
       // Lỗi mạng - không có phản hồi từ server
       const networkError = new Error(
@@ -84,8 +93,9 @@ apiClient.interceptors.response.use(
         console.error("Truy cập bị từ chối:", data?.message)
         break
 
+      case 402:
       case 422:
-        // Validation errors - trả về để component xử lý
+        // Component hiển thị thông báo lỗi cụ thể.
         break
 
       case 500:

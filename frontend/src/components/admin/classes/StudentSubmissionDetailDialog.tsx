@@ -232,6 +232,10 @@ export function StudentSubmissionDetailDialog({
                             <Badge className="bg-emerald-600 text-white text-[10px] gap-1">
                               <Check className="h-3 w-3" /> Đúng (+{q.score}đ)
                             </Badge>
+                          ) : q.score > 0 ? (
+                            <Badge variant="outline" className="border-amber-400 text-amber-800 dark:text-amber-300">
+                              Đúng một phần (+{q.score}đ)
+                            </Badge>
                           ) : isWrong ? (
                             <Badge className="bg-rose-600 text-white text-[10px] gap-1 font-bold">
                               ❌ SAI (0đ)
@@ -246,6 +250,12 @@ export function StudentSubmissionDetailDialog({
                         <div className="text-xs text-slate-900 dark:text-neutral-100 font-medium leading-relaxed mb-3">
                           <KaTeXRenderer content={q.content} />
                         </div>
+                        {(q.type === 'true_false_group' || q.type === 'short_answer') && (
+                          <div className="mb-3 space-y-1 text-xs">
+                            <p>Học sinh trả lời: {q.student_answer || 'Chưa trả lời'}</p>
+                            <p>Đáp án: {q.correct_answer}</p>
+                          </div>
+                        )}
 
                         {q.image_url && (
                           <img

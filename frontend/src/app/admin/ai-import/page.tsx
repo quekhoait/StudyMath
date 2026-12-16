@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -23,48 +23,23 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
+import { getQuestionTypeLabel } from '@/lib/utils'
+import { hasKeyForProvider } from '@/components/ai/AiProviderSelector'
 import { useAuthStore } from '@/stores/authStore'
 
 export default function AdminAiImportPage() {
   const router = useRouter()
   const { user } = useAuthStore()
-  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
+  const hasApiKey = hasKeyForProvider(user, user?.ai_provider ?? 'gemini')
 
   const [query, setQuery] = useState('Đề thi học kỳ 1 Toán 9 hình học đường tròn')
   const [grade, setGrade] = useState('9')
-  const [source, setSource] = useState('web')
+  const [questionType, setQuestionType] = useState('single')
+  const reviewInProgress = useRef(false)
+  const [isSavingReview, setIsSavingReview] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
 
-  // AI extracted results for review
-  const [results, setResults] = useState<any[]>([
-    {
-      id: 1,
-      content: 'Cho đường tròn $(O; R)$ và điểm $A$ nằm ngoài đường tròn. Từ $A$ kẻ hai tiếp tuyến $AB, AC$ với đường tròn ($B, C$ là các tiếp điểm). Gọi $H$ là giao điểm của $OA$ và $BC$. Chứng minh rằng $OA \\perp BC$ tại $H$ và tính tích $OH \\cdot OA$ theo $R$.',
-      type: 'essay',
-      difficulty: 'medium',
-      grade: 9,
-      options: [],
-      solution: 'Do $AB, AC$ là hai tiếp tuyến cắt nhau nên $AB = AC$ và $AO$ là tia phân giác $\\widehat{BAC}$. Tam giác $ABC$ cân tại $A$ có $AH$ là phân giác nên $AH \\perp BC$ tại $H$, suy ra $OA \\perp BC$. Áp dụng hệ thức lượng trong tam giác vuông $ABO$: $OH \\cdot OA = OB^2 = R^2$.',
-      source_url: 'https://violet.vn/de-thi-toan-thcs-duong-tron',
-      status: 'pending', // 'pending' | 'approved' | 'rejected'
-    },
-    {
-      id: 2,
-      content: 'Rút gọn biểu thức $A = \\left(\\frac{1}{\\sqrt{x}-1} - \\frac{1}{\\sqrt{x}}\\right) : \\left(\\frac{\\sqrt{x}+1}{\\sqrt{x}-2} - \\frac{\\sqrt{x}+2}{\\sqrt{x}-1}\\right)$ với $x > 0, x \\ne 1, x \\ne 4$. Kết quả rút gọn là:',
-      type: 'single',
-      difficulty: 'hard',
-      grade: 9,
-      options: [
-        { label: 'A', content: '$A = \\frac{1}{\\sqrt{x}}$', is_correct: false },
-        { label: 'B', content: '$A = \\frac{\\sqrt{x}-2}{3\\sqrt{x}}$', is_correct: true },
-        { label: 'C', content: '$A = \\frac{\\sqrt{x}+1}{x}$', is_correct: false },
-        { label: 'D', content: '$A = 1$', is_correct: false },
-      ],
-      solution: 'Quy đồng mẫu thức trong từng ngoặc và thực hiện phép chia phân thức để thu được $A = \\frac{\\sqrt{x}-2}{3\\sqrt{x}}$.',
-      source_url: 'https://hocmai.vn/toan-9-rut-gon-can-thuc',
-      status: 'pending',
-    },
-  ])
+  const [results, setResults] = useState<any[]>([])
 
   const handleStartSearch = async () => {
     if (!query.trim()) {
@@ -73,7 +48,7 @@ export default function AdminAiImportPage() {
     }
 
     if (!hasApiKey) {
-      toast.error('Bạn cần cấu hình Gemini API Key trong Hồ sơ cá nhân trước khi sử dụng AI thu thập câu hỏi!', {
+      toast.error('Bạn cần cấu hình API Key trong Hồ sơ cá nhân trước khi sử dụng AI thu thập câu hỏi!', {
         action: {
           label: 'Đến Hồ sơ',
           onClick: () => router.push('/admin/profile'),
@@ -84,36 +59,55 @@ export default function AdminAiImportPage() {
 
     setIsSearching(true)
     try {
-      const res = await apiClient.post('/ai/search', {
+      const res = await apiClient.post('/ai/extract', {
         query,
         grade: Number(grade),
-      })
+        question_type: questionType,
+      }, { timeout: 70000 })
 
-      if (res.data?.data && res.data.data.length > 0) {
+      const questions = res.data?.data?.questions
+      if (questions?.length) {
         setResults(
-          res.data.data.map((q: any, i: number) => ({
+          questions.map((q: any, i: number) => ({
             id: Date.now() + i,
             ...q,
             grade: Number(grade),
             status: 'pending',
           }))
         )
-        toast.success(`AI đã trích xuất được ${res.data.data.length} câu hỏi mới!`)
+        toast.success(`AI đã trích xuất được ${questions.length} câu hỏi mới!`)
       } else {
-        toast.info('AI đã hoàn tất quét tài liệu. Bạn có thể kiểm duyệt các câu hỏi dưới đây.')
+        toast.info('AI chưa trả về câu hỏi phù hợp.')
       }
-    } catch {
-      toast.info('Đã hoàn thành thu thập câu hỏi từ nguồn tài liệu mẫu.')
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể tạo câu hỏi bằng AI.')
     } finally {
       setIsSearching(false)
     }
   }
 
-  const handleApprove = async (id: number) => {
-    setResults((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'approved' } : r))
-    )
-    toast.success('Đã duyệt câu hỏi! Dữ liệu đã được nạp vào Ngân hàng câu hỏi chính thức.')
+  const handleApprove = async (ids: number[]) => {
+    if (reviewInProgress.current) return
+    const pending = results.filter((item) => ids.includes(item.id) && item.status === 'pending')
+    if (!pending.length) return
+    reviewInProgress.current = true
+    setIsSavingReview(true)
+    try {
+      const saved = await Promise.allSettled(pending.map((item) => apiClient.post('/questions', {
+        type: item.type,
+        content: item.content,
+        difficulty: item.difficulty || 'medium',
+        options: item.options ?? [],
+        solution: item.solution || '',
+      })))
+      const approved = new Set(pending.filter((_, index) => saved[index].status === 'fulfilled').map((item) => item.id))
+      setResults((prev) => prev.map((item) => approved.has(item.id) ? { ...item, status: 'approved' } : item))
+      if (approved.size) toast.success(`Đã lưu ${approved.size} câu hỏi vào ngân hàng.`)
+      if (approved.size < pending.length) toast.error(`Không lưu được ${pending.length - approved.size} câu hỏi.`)
+    } finally {
+      reviewInProgress.current = false
+      setIsSavingReview(false)
+    }
   }
 
   const handleReject = (id: number) => {
@@ -121,11 +115,6 @@ export default function AdminAiImportPage() {
       prev.map((r) => (r.id === id ? { ...r, status: 'rejected' } : r))
     )
     toast.info('Đã từ chối câu hỏi.')
-  }
-
-  const handleApproveAll = () => {
-    setResults((prev) => prev.map((r) => ({ ...r, status: 'approved' })))
-    toast.success('Đã duyệt tất cả câu hỏi đạt chuẩn vào Ngân hàng đề thi!')
   }
 
   const pendingCount = results.filter((r) => r.status === 'pending').length
@@ -137,7 +126,7 @@ export default function AdminAiImportPage() {
           <Badge className="bg-purple-100 text-purple-700 border-purple-200 text-xs">
             Module AI Đặc thù
           </Badge>
-          <span className="text-xs text-slate-500">Google Gemini & Search Integration</span>
+          <span className="text-xs text-slate-500">{user?.ai_provider === 'groq' ? 'Groq' : 'Gemini'}</span>
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
           Thu thập & Kiểm duyệt Đề thi bằng AI
@@ -153,7 +142,7 @@ export default function AdminAiImportPage() {
           <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-300">
             <Sparkles className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
-              <p className="font-bold">Bạn chưa cấu hình Gemini API Key cá nhân</p>
+              <p className="font-bold">Bạn chưa cấu hình API Key cá nhân</p>
               <p className="text-[11px] text-amber-800/80 dark:text-amber-400/80">
                 Vui lòng gắn API Key cá nhân để AI có thể cào, quét và trích xuất câu hỏi từ tài liệu Toán trên Internet.
               </p>
@@ -174,7 +163,7 @@ export default function AdminAiImportPage() {
             <Bot className="h-4 w-4 text-purple-600" /> Thiết lập yêu cầu tìm kiếm tài liệu AI
           </CardTitle>
           <CardDescription className="text-xs text-slate-500">
-            AI sẽ truy cập các nguồn dữ liệu giáo dục mở, trích xuất đề và tạo lời giải tham khảo
+            Chọn chủ đề, khối lớp và dạng câu hỏi để AI tạo đề và lời giải tham khảo.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-5 space-y-4">
@@ -203,12 +192,13 @@ export default function AdminAiImportPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">Nguồn thu thập:</label>
-              <Select value={source} onValueChange={setSource}>
-                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+              <label htmlFor="ai-question-type" className="text-xs font-semibold text-slate-700">Dạng câu hỏi</label>
+              <Select value={questionType} onValueChange={setQuestionType}>
+                <SelectTrigger id="ai-question-type" className="text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="web">Internet & Tài liệu Giáo dục</SelectItem>
-                  <SelectItem value="pdf">OCR Tài liệu PDF / File</SelectItem>
+                  <SelectItem value="single">Một đáp án</SelectItem>
+                  <SelectItem value="true_false_group">Đúng/Sai (4 nhận định)</SelectItem>
+                  <SelectItem value="short_answer">Trả lời ngắn</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -223,7 +213,7 @@ export default function AdminAiImportPage() {
             <Button
               className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-9 px-5 gap-1.5"
               onClick={handleStartSearch}
-              disabled={isSearching}
+              disabled={isSearching || isSavingReview}
             >
               {isSearching ? (
                 <>
@@ -254,7 +244,8 @@ export default function AdminAiImportPage() {
               variant="outline"
               size="sm"
               className="text-xs text-emerald-600 border-emerald-200 hover:bg-emerald-50 h-8"
-              onClick={handleApproveAll}
+              disabled={isSavingReview || isSearching}
+              onClick={() => handleApprove(results.filter((item) => item.status === 'pending').map((item) => item.id))}
             >
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Duyệt tất cả câu hỏi
             </Button>
@@ -276,7 +267,7 @@ export default function AdminAiImportPage() {
               <div className="flex items-center gap-2">
                 <Badge variant="secondary" className="text-xs">Toán {item.grade}</Badge>
                 <Badge variant="outline" className="text-xs uppercase text-slate-500">{item.difficulty}</Badge>
-                <Badge variant="outline" className="text-xs text-purple-600">AI Trích xuất</Badge>
+                <Badge variant="outline" className="text-xs text-purple-600">{getQuestionTypeLabel(item.type)}</Badge>
                 {item.source_url && (
                   <a
                     href={item.source_url}
@@ -321,8 +312,9 @@ export default function AdminAiImportPage() {
                         opt.is_correct ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-bold' : 'border-slate-100 bg-slate-50/50'
                       }`}
                     >
-                      <span>{opt.label}.</span>
+                      <span>{item.type === 'short_answer' ? 'Đáp án' : `${opt.label}.`}</span>
                       <KaTeXRenderer content={opt.content} />
+                      {item.type === 'true_false_group' && <span className="ml-auto">{opt.is_correct ? 'Đúng' : 'Sai'}</span>}
                     </div>
                   ))}
                 </div>
@@ -344,13 +336,15 @@ export default function AdminAiImportPage() {
                     size="sm"
                     className="text-xs text-rose-600 hover:bg-rose-50 h-8"
                     onClick={() => handleReject(item.id)}
+                    disabled={isSavingReview || isSearching}
                   >
                     <XCircle className="h-3.5 w-3.5 mr-1" /> Từ chối
                   </Button>
                   <Button
                     size="sm"
                     className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white h-8"
-                    onClick={() => handleApprove(item.id)}
+                    disabled={isSavingReview || isSearching}
+                    onClick={() => handleApprove([item.id])}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Duyệt vào ngân hàng đề
                   </Button>

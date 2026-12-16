@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Dialog,
@@ -11,6 +11,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { ObjectiveAnswerEditor, TrueFalseStatementEditor } from './ObjectiveAnswerEditor'
+import { examSectionLabels, getExamSectionHeading, type ExamFormat, type ExamSection, type ExamSectionType } from '@/lib/examSections'
+import { getQuestionTypeLabel } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import {
   Select,
@@ -22,8 +25,11 @@ import {
 import { MathInput } from '@/components/math/MathInput'
 import { MathTextarea } from '@/components/math/MathTextarea'
 import { useMathKeyboard } from '@/components/math/MathKeyboardContext'
+import { focusAndReveal, useFocusAddedField } from '@/hooks/useFocusAddedField'
 import {
   Edit3,
+  ArrowUp,
+  ArrowDown,
   ListChecks,
   FileSignature,
   Sparkles,
@@ -42,8 +48,8 @@ interface CreateEditExamDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   editingExamId: number | null
-  examFormat: 'mcq' | 'essay' | 'pdf' | 'hybrid'
-  setExamFormat: (fmt: 'mcq' | 'essay' | 'pdf' | 'hybrid') => void
+  examFormat: ExamFormat
+  setExamFormat: (format: ExamFormat) => void
   title: string
   setTitle: (val: string) => void
   grade: string
@@ -63,12 +69,16 @@ interface CreateEditExamDialogProps {
   isPdfUploading: boolean
   isScanningAi: boolean
   hasApiKey: boolean
-  mcqMode: 'auto' | 'manual'
-  setMcqMode: (mode: 'auto' | 'manual') => void
   questionCount: string
   setQuestionCount: (count: string) => void
   showSolutionMode: 'during' | 'after_submit' | 'never'
   setShowSolutionMode: (mode: 'during' | 'after_submit' | 'never') => void
+  sections: (ExamSection & { count: number })[]
+  activeSectionId: number | null
+  onSelectSection: (id: number) => void
+  onAddSection: (type: ExamSectionType) => void
+  onMoveSection: (id: number, direction: -1 | 1) => void
+  onRemoveSection: (id: number) => void
   mcqQuestions: any[]
   essayQuestions: any[]
   isSubmitting: boolean
@@ -78,11 +88,12 @@ interface CreateEditExamDialogProps {
   onAiPdfFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void
   onPdfUpload: (e: React.ChangeEvent<HTMLInputElement>) => void
   onScanPdfWithAi: () => void
-  onAddMcqQuestion: () => void
+  onAddMcqQuestion: (standaloneTrueFalse?: boolean) => void
   onRemoveMcqQuestion: (idx: number) => void
   onUpdateMcqField: (idx: number, field: string, val: any) => void
   onUpdateMcqOption: (qIdx: number, optIdx: number, val: string) => void
   onSetCorrectMcqOption: (qIdx: number, optIdx: number) => void
+  onSetStatementAnswer: (qIdx: number, optIdx: number, value: boolean) => void
   onAddEssayQuestion: () => void
   onRemoveEssayQuestion: (idx: number) => void
   onUpdateEssayQuestion: (idx: number, field: string, val: any) => void
@@ -117,10 +128,12 @@ function QuestionImageField({
   isUploading: boolean
   hasApiKey: boolean
   onUploadFiles: (files: FileList) => void
-  onDrawGeometry: () => void
+  onDrawGeometry: (onAdd: () => void) => void
   onUpdateCaption: (idx: number, caption: string) => void
   onRemoveAt: (idx: number) => void
 }) {
+  const captionFocus = useFocusAddedField<HTMLInputElement>(images.length)
+
   return (
     <div className="space-y-2 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -143,6 +156,7 @@ function QuestionImageField({
               disabled={isUploading}
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) {
+                  captionFocus.focusOnAdd()
                   onUploadFiles(e.target.files)
                 }
                 e.target.value = ''
@@ -152,11 +166,11 @@ function QuestionImageField({
           <button
             type="button"
             disabled={!hasApiKey}
-            onClick={onDrawGeometry}
+            onClick={() => onDrawGeometry(captionFocus.focusOnAdd)}
             title={
               hasApiKey
                 ? 'Mở bàn phím vẽ hình 2D / 3D và thêm vào câu hỏi'
-                : 'Vui lòng cấu hình Gemini API Key trong Hồ sơ để sử dụng tính năng vẽ hình'
+                : 'Vui lòng cấu hình API Key trong Hồ sơ để sử dụng tính năng vẽ hình'
             }
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
               hasApiKey
@@ -209,6 +223,7 @@ function QuestionImageField({
                 </div>
               </div>
               <Input
+                ref={idx === images.length - 1 ? captionFocus.fieldRef : undefined}
                 value={img.caption || ''}
                 onChange={(e) => onUpdateCaption(idx, e.target.value)}
                 placeholder={`Chú thích cho Hình ${idx + 1} (tùy chọn)...`}
@@ -247,12 +262,16 @@ export function CreateEditExamDialog({
   isPdfUploading,
   isScanningAi,
   hasApiKey,
-  mcqMode,
-  setMcqMode,
   questionCount,
   setQuestionCount,
   showSolutionMode,
   setShowSolutionMode,
+  sections,
+  activeSectionId,
+  onSelectSection,
+  onAddSection,
+  onMoveSection,
+  onRemoveSection,
   mcqQuestions,
   essayQuestions,
   isSubmitting,
@@ -267,6 +286,7 @@ export function CreateEditExamDialog({
   onUpdateMcqField,
   onUpdateMcqOption,
   onSetCorrectMcqOption,
+  onSetStatementAnswer,
   onAddEssayQuestion,
   onRemoveEssayQuestion,
   onUpdateEssayQuestion,
@@ -276,7 +296,18 @@ export function CreateEditExamDialog({
   onUpdateMcqOptionImage,
   onSaveExam,
 }: CreateEditExamDialogProps) {
+  const activeSection = sections.find((section) => section.id === activeSectionId)
+  const sectionActionsDisabled = isScanningAi || isSubmitting || isUploadingSolutionImg
   const { openGeometryDrawer } = useMathKeyboard()
+  const mcqFocus = useFocusAddedField<HTMLTextAreaElement>(mcqQuestions.length)
+  const essayFocus = useFocusAddedField<HTMLTextAreaElement>(essayQuestions.length)
+  const addQuestionButton = useRef<HTMLButtonElement>(null)
+  const sectionAdded = useRef(false)
+
+  const addMcqQuestion = (standaloneTrueFalse = false) => {
+    mcqFocus.focusOnAdd()
+    onAddMcqQuestion(standaloneTrueFalse)
+  }
 
   const applyImagesUpdate = (
     q: any,
@@ -300,7 +331,7 @@ export function CreateEditExamDialog({
         )}
       <Dialog open={open} onOpenChange={onOpenChange} modal={false}>
         <DialogContent
-        className="z-[51] sm:max-w-3xl max-h-[92vh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
+        className="z-[51] sm:max-w-[min(92vw,64rem)] max-h-[94dvh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
       >
@@ -310,173 +341,169 @@ export function CreateEditExamDialog({
               <>
                 <Edit3 className="h-5 w-5 text-amber-600 dark:text-amber-400" /> Chỉnh sửa đề thi
               </>
-            ) : examFormat === 'mcq' ? (
-              <>
-                <ListChecks className="h-5 w-5 text-indigo-600 dark:text-orange-400" /> Tạo đề thi Trắc nghiệm
-              </>
-            ) : examFormat === 'essay' ? (
-              <>
-                <FileSignature className="h-5 w-5 text-purple-600 dark:text-purple-400" /> Tạo đề thi Tự luận
-              </>
-            ) : examFormat === 'hybrid' ? (
-              <>
-                <Sparkles className="h-5 w-5 text-indigo-600 dark:text-orange-400" /> Đề thi Hỗn hợp (Trắc nghiệm & Tự luận)
-              </>
             ) : (
-              <>
-                <FileUp className="h-5 w-5 text-rose-600 dark:text-rose-400" /> Tạo đề thi từ File PDF
-              </>
+              <><ListChecks className="h-5 w-5 text-indigo-600 dark:text-orange-400" /> Tạo đề</>
             )}
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500 dark:text-neutral-400">
-            {editingExamId
-              ? 'Cập nhật lại thông tin đề thi, nội dung câu hỏi, đáp án và biểu điểm chi tiết (Đang ở chế độ Riêng tư)'
-              : examFormat === 'hybrid'
-              ? 'Đề thi tích hợp cả câu hỏi Trắc nghiệm và Tự luận (do Gemini AI quét hoặc bạn tự cấu hình)'
-              : examFormat === 'mcq'
-              ? 'Thiết lập đề thi trắc nghiệm (tự động sinh theo số câu từ ngân hàng hoặc thủ công)'
-              : examFormat === 'essay'
-              ? 'Nhập danh sách câu hỏi tự luận, thang điểm từng câu và tải lên ảnh đáp án mẫu'
-              : 'Tải file đề thi PDF từ máy tính lên hệ thống để học sinh xem đề và làm bài'}
+            {editingExamId ? 'Chỉnh sửa nội dung và thứ tự các phần của đề.' : 'Nhập thông tin đề và thêm các phần theo thứ tự bạn muốn.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
-          {/* BANNER QUÉT ĐỀ THI TỰ ĐỘNG BẰNG AI TỪ FILE PDF */}
-          <div className="border border-purple-200 dark:border-purple-500/30 bg-gradient-to-r from-purple-50 via-indigo-50 to-pink-50 dark:from-purple-950/40 dark:via-neutral-900 dark:to-neutral-900 p-3.5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-purple-600/30">
-                {isScanningAi ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+          <div className="grid grid-cols-2 gap-2 rounded-xl border bg-slate-50 p-1 dark:border-neutral-800 dark:bg-neutral-900 sm:grid-cols-3">
+            {([
+              ['sections', 'Soạn theo phần'],
+              ...(!editingExamId ? [['bank', 'Tự động từ ngân hàng']] as const : []),
+              ['pdf', 'Chỉ file PDF'],
+            ] as const).map(([format, label]) => (
+              <Button
+                key={format}
+                type="button"
+                size="sm"
+                variant={examFormat === format ? 'default' : 'ghost'}
+                aria-pressed={examFormat === format}
+                disabled={isScanningAi || isSubmitting}
+                onClick={() => setExamFormat(format)}
+                className="h-auto whitespace-normal py-2 text-xs"
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          {examFormat === 'sections' && (
+            <section className="space-y-3 rounded-xl border border-slate-200 p-3.5 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Các phần trong đề</h3>
+                <Select
+                  value=""
+                  onValueChange={(type) => {
+                    sectionAdded.current = true
+                    onAddSection(type as ExamSectionType)
+                  }}
+                  disabled={sectionActionsDisabled}
+                >
+                  <SelectTrigger aria-label="Thêm phần" className="h-8 w-44 text-xs">
+                    <SelectValue placeholder="Thêm phần" />
+                  </SelectTrigger>
+                  <SelectContent
+                    onCloseAutoFocus={(event) => {
+                      if (!sectionAdded.current) return
+                      sectionAdded.current = false
+                      if (!addQuestionButton.current) return
+                      event.preventDefault()
+                      focusAndReveal(addQuestionButton.current)
+                    }}
+                  >
+                    {Object.entries(examSectionLabels).map(([type, label]) => (
+                      <SelectItem key={type} value={type}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {sections.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-xs text-slate-500">
+                  Chọn <strong>Thêm phần</strong> để tự soạn, hoặc quét PDF để lấy cả cấu trúc đề và câu hỏi.
+                </p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {sections.map((section, index) => (
+                    <li key={section.id} className={`flex items-center gap-1 rounded-lg border pr-1 ${section.id === activeSectionId ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/30' : 'border-slate-200 dark:border-neutral-800'}`}>
+                      <button type="button" onClick={() => onSelectSection(section.id)} aria-pressed={section.id === activeSectionId} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 px-3 py-2 text-left text-xs">
+                        <span className="font-semibold">{getExamSectionHeading(index + 1, section.type, section.title)}</span>
+                        <span className="text-slate-500 dark:text-neutral-400">{section.count} câu</span>
+                      </button>
+                      <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`Đưa phần ${index + 1} lên`} disabled={index === 0 || sectionActionsDisabled} onClick={() => onMoveSection(section.id, -1)}>
+                        <ArrowUp className="h-4 w-4" />
+                      </Button>
+                      <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`Đưa phần ${index + 1} xuống`} disabled={index === sections.length - 1 || sectionActionsDisabled} onClick={() => onMoveSection(section.id, 1)}>
+                        <ArrowDown className="h-4 w-4" />
+                      </Button>
+                      <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-rose-600" aria-label={`Xóa phần ${index + 1}`} disabled={sectionActionsDisabled} onClick={() => onRemoveSection(section.id)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
+
+          {examFormat !== 'bank' && (
+            <div className="border border-purple-200 dark:border-purple-500/30 bg-gradient-to-r from-purple-50 via-indigo-50 to-pink-50 dark:from-purple-950/40 dark:via-neutral-900 dark:to-neutral-900 p-3.5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-purple-600/30">
+                  {isScanningAi ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-5 w-5" />
+                  )}
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-purple-950 dark:text-purple-200 flex items-center gap-1.5">
+                    Quét đề tự động bằng AI
+                  </h4>
+                  <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80 mt-0.5">
+                    {examFormat === 'pdf'
+                      ? 'Đọc thông tin đề và lưu file PDF.'
+                      : sections.length
+                        ? 'Chỉ thêm câu hỏi phù hợp vào các phần bạn đã chọn.'
+                        : 'Nhập toàn bộ câu hỏi theo thứ tự và các phần trong PDF.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                {!hasApiKey ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={onApiKeyModalOpen}
+                    className="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <Key className="h-3.5 w-3.5" /> Chưa có API Key (Cài đặt ngay)
+                  </Button>
                 ) : (
-                  <Sparkles className="h-5 w-5" />
+                  <>
+                    <input
+                      type="file"
+                      id="exam-modal-ai-scan-pdf"
+                      accept="application/pdf,.pdf"
+                      onChange={onAiPdfFileSelect}
+                      className="hidden"
+                      disabled={isScanningAi}
+                    />
+                    <label
+                      htmlFor="exam-modal-ai-scan-pdf"
+                      className={`w-full sm:w-auto text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs ${
+                        isScanningAi
+                          ? 'bg-purple-300 text-white pointer-events-none'
+                          : 'bg-purple-600 hover:bg-purple-700 text-white active:scale-95'
+                      }`}
+                    >
+                      {isScanningAi ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang quét đề...
+                        </>
+                      ) : (
+                        <>
+                          <FileUp className="h-3.5 w-3.5" />
+                          {examFormat === 'sections' && !sections.length ? 'Quét PDF và nhập đề' : 'Chọn PDF và quét'}
+                        </>
+                      )}
+                    </label>
+                  </>
                 )}
               </div>
-              <div>
-                <h4 className="text-xs font-bold text-purple-950 dark:text-purple-200 flex items-center gap-1.5">
-                  Quét đề tự động bằng AI
-                  <Badge className="bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 text-[10px] font-semibold py-0 px-1.5">
-                    {examFormat === 'mcq'
-                      ? 'Chỉ cào Trắc nghiệm'
-                      : examFormat === 'essay'
-                      ? 'Chỉ cào Tự luận'
-                      : examFormat === 'pdf'
-                      ? 'Đọc đề PDF'
-                      : 'Trắc nghiệm & Tự luận'}
-                  </Badge>
-                </h4>
-                <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80 mt-0.5">
-                  {examFormat === 'mcq'
-                    ? 'Chọn file PDF đề thi, AI chỉ cào phần trắc nghiệm điền vào form (không lưu PDF về cloud).'
-                    : examFormat === 'essay'
-                    ? 'Chọn file PDF đề thi, AI chỉ cào phần tự luận điền vào form (không lưu PDF về cloud).'
-                    : examFormat === 'pdf'
-                    ? ''
-                    : 'Chọn file PDF đề thi, AI sẽ trích xuất cả trắc nghiệm & tự luận vào form.'}
-                </p>
-              </div>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-              {!hasApiKey ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={onApiKeyModalOpen}
-                  className="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 shadow-xs"
-                >
-                  <Key className="h-3.5 w-3.5" /> Chưa có API Key (Cài đặt ngay)
-                </Button>
-              ) : (
-                <>
-                  <input
-                    type="file"
-                    id="exam-modal-ai-scan-pdf"
-                    accept="application/pdf,.pdf"
-                    onChange={onAiPdfFileSelect}
-                    className="hidden"
-                    disabled={isScanningAi}
-                  />
-                  <label
-                    htmlFor="exam-modal-ai-scan-pdf"
-                    className={`w-full sm:w-auto text-xs font-bold py-2 px-3.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-xs ${
-                      isScanningAi
-                        ? 'bg-purple-300 text-white pointer-events-none'
-                        : 'bg-purple-600 hover:bg-purple-700 text-white active:scale-95'
-                    }`}
-                  >
-                    {isScanningAi ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang quét đề...
-                      </>
-                    ) : (
-                      <>
-                        <FileUp className="h-3.5 w-3.5" /> Chọn PDF & Quét ngay
-                      </>
-                    )}
-                  </label>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Chuyển đổi định dạng đề: Trắc nghiệm / Tự luận / Hỗn hợp / Đề PDF */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 bg-slate-100 dark:bg-neutral-900 border border-slate-200/60 dark:border-neutral-800 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setExamFormat('mcq')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                examFormat === 'mcq'
-                  ? 'bg-white dark:bg-neutral-800 text-indigo-700 dark:text-orange-400 shadow-xs'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100'
-              }`}
-            >
-              <ListChecks className="h-4 w-4" /> Đề Trắc nghiệm
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFormat('essay')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                examFormat === 'essay'
-                  ? 'bg-white dark:bg-neutral-800 text-purple-700 dark:text-purple-300 shadow-xs'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100'
-              }`}
-            >
-              <FileSignature className="h-4 w-4" /> Đề Tự luận
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFormat('hybrid')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                examFormat === 'hybrid'
-                  ? 'bg-white dark:bg-neutral-800 text-indigo-800 dark:text-orange-400 shadow-xs ring-1 ring-indigo-400 dark:ring-orange-500'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100'
-              }`}
-            >
-              <Sparkles className="h-4 w-4 text-purple-600 dark:text-orange-400" /> Hỗn hợp (TN & TL)
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFormat('pdf')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                examFormat === 'pdf'
-                  ? 'bg-white dark:bg-neutral-800 text-rose-700 dark:text-rose-400 shadow-xs'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100'
-              }`}
-            >
-              <FileUp className="h-4 w-4 text-rose-600 dark:text-rose-400" /> Chỉ file PDF
-            </button>
-          </div>
+          )}
 
           {/* Tiêu đề đề thi */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Tên đề thi *</label>
             <Input
-              placeholder={
-                examFormat === 'mcq'
-                  ? 'Ví dụ: Đề kiểm tra 45 phút Trắc nghiệm Toán 9 - Chương 1'
-                  : 'Ví dụ: Đề thi khảo sát Tự luận Toán 9 - Học kỳ 1'
-              }
+              placeholder="Ví dụ: Đề kiểm tra Toán 9 – Học kỳ 1"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="text-xs h-9 bg-white dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
@@ -537,7 +564,7 @@ export function CreateEditExamDialog({
           </div>
 
           {/* Cấu hình hiển thị đáp án cho đề Trắc nghiệm hoặc Hỗn hợp */}
-          {(examFormat === 'mcq' || examFormat === 'hybrid') && (
+          {examFormat !== 'pdf' && (
             <div className="space-y-2 p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-slate-800 dark:text-neutral-200 flex items-center gap-1.5">
@@ -592,38 +619,8 @@ export function CreateEditExamDialog({
             </div>
           )}
 
-          {/* ĐỐI VỚI ĐỀ TRẮC NGHIỆM HOẶC HỖN HỢP */}
-          {(examFormat === 'mcq' || examFormat === 'hybrid') && (
-            <div className="border border-indigo-100 dark:border-neutral-800 bg-indigo-50/30 dark:bg-neutral-950/60 p-3.5 rounded-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-indigo-950 dark:text-neutral-200">⚙️ Cấu hình sinh đề trắc nghiệm:</span>
-                <div className="flex gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setMcqMode('auto')}
-                    className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition-colors ${
-                      mcqMode === 'auto'
-                        ? 'bg-indigo-600 dark:bg-orange-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 border border-slate-200 dark:border-neutral-800'
-                    }`}
-                  >
-                    Tự động từ ngân hàng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMcqMode('manual')}
-                    className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition-colors ${
-                      mcqMode === 'manual'
-                        ? 'bg-indigo-600 dark:bg-orange-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 border border-slate-200 dark:border-neutral-800'
-                    }`}
-                  >
-                    Thủ công
-                  </button>
-                </div>
-              </div>
-
-              {mcqMode === 'auto' && (
+          {examFormat === 'bank' && (
+            <div className="rounded-xl border p-3.5 dark:border-neutral-800">
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Số lượng câu hỏi *</label>
@@ -656,44 +653,36 @@ export function CreateEditExamDialog({
                     </Select>
                   </div>
                 </div>
-              )}
+            </div>
+          )}
 
-              {/* Chế độ nhập câu hỏi trắc nghiệm Thủ công */}
-              {mcqMode === 'manual' && (
-                <div className="space-y-3.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-neutral-200 flex items-center gap-1.5">
-                      <ListChecks className="h-4 w-4 text-indigo-600 dark:text-orange-400" />
-                      Danh sách câu hỏi trắc nghiệm ({mcqQuestions.length} câu):
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={onAddMcqQuestion}
-                      className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs h-7 px-3 gap-1 shadow-xs"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Thêm câu hỏi
-                    </Button>
+          {examFormat === 'sections' && activeSection && activeSection.type !== 'essay' && (
+                <div className="space-y-3.5 rounded-xl border p-3.5 dark:border-neutral-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">{examSectionLabels[activeSection.type]} ({mcqQuestions.length} câu)</span>
+                    <div className="flex flex-wrap gap-2">
+                      {activeSection.type === 'true_false_group' && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => addMcqQuestion(true)}>
+                          <Plus className="h-3.5 w-3.5" /> Thêm nhận định riêng
+                        </Button>
+                      )}
+                      <Button ref={addQuestionButton} type="button" size="sm" variant="outline" onClick={() => addMcqQuestion()}>
+                        <Plus className="h-3.5 w-3.5" />
+                        {activeSection.type === 'true_false_group' ? 'Thêm câu có 4 nhận định' : 'Thêm câu hỏi'}
+                      </Button>
+                    </div>
                   </div>
 
                   {mcqQuestions.length === 0 ? (
-                    <div className="text-center py-8 border border-dashed border-slate-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 p-4">
-                      <p className="text-xs text-slate-500 dark:text-neutral-400 mb-2">Chưa có câu hỏi nào trong đề thi.</p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={onAddMcqQuestion}
-                        className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs h-7"
-                      >
-                        <Plus className="h-3.5 w-3.5 mr-1" /> Thêm câu hỏi đầu tiên
-                      </Button>
-                    </div>
+                    <p className="rounded-xl border border-dashed py-6 text-center text-xs text-slate-500">
+                      Chọn dạng câu hỏi để bắt đầu soạn đề.
+                    </p>
                   ) : (
-                    <div className="space-y-3.5 max-h-[380px] overflow-y-auto pr-1">
+                    <div className="space-y-3.5">
                       {mcqQuestions.map((q, qIdx) => (
                         <div
                           key={qIdx}
-                          className="border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 rounded-xl p-3.5 space-y-3 shadow-xs hover:border-indigo-200 dark:hover:border-neutral-700 transition-colors"
+                          className="question-editor-card border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 rounded-xl p-3.5 space-y-3 shadow-xs hover:border-indigo-200 dark:hover:border-neutral-700 transition-colors"
                         >
                           {/* Tiêu đề câu hỏi & Điểm */}
                           <div className="flex items-center justify-between gap-2">
@@ -701,7 +690,7 @@ export function CreateEditExamDialog({
                               <span className="bg-indigo-100 dark:bg-orange-500/20 text-indigo-700 dark:text-orange-400 w-5 h-5 rounded-full flex items-center justify-center text-[10px]">
                                 {qIdx + 1}
                               </span>
-                              Câu hỏi {qIdx + 1}
+                              Câu {qIdx + 1} · {getQuestionTypeLabel(q.type || 'single')}
                             </span>
 
                             <div className="flex items-center gap-2">
@@ -732,24 +721,34 @@ export function CreateEditExamDialog({
                           </div>
 
                           {/* Nội dung câu hỏi với Bàn phím ảo iMathEQ */}
-                          <div className="space-y-1">
+                          {q.type === 'true_false' ? (
+                            <TrueFalseStatementEditor
+                              inputRef={qIdx === mcqQuestions.length - 1 ? mcqFocus.fieldRef : undefined}
+                              content={q.content}
+                              options={q.options}
+                              onChange={(value) => onUpdateMcqField(qIdx, 'content', value)}
+                              onSelect={(index) => onSetCorrectMcqOption(qIdx, index)}
+                            />
+                          ) : (
                             <MathTextarea
-                              label="Nội dung câu hỏi *"
+                              ref={qIdx === mcqQuestions.length - 1 ? mcqFocus.fieldRef : undefined}
+                              label={q.type === 'true_false_group' ? 'Đề dẫn chung *' : 'Nội dung câu hỏi *'}
                               rows={2}
                               value={q.content}
                               onChange={(e) => onUpdateMcqField(qIdx, 'content', e.target.value)}
                               className="text-xs bg-white dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
                               placeholder={`Nhập nội dung câu hỏi ${qIdx + 1} (nhấn vào đây để hiện Bàn phím Toán học)...`}
                             />
-                          </div>
+                          )}
 
                           <QuestionImageField
                             images={getNormalizedImages(q)}
                             isUploading={isUploadingSolutionImg}
                             hasApiKey={hasApiKey}
                             onUploadFiles={(files) => onUploadQuestionImage?.(qIdx, files, false)}
-                            onDrawGeometry={() =>
+                            onDrawGeometry={(onAdd) =>
                               openGeometryDrawer((url) => {
+                                onAdd()
                                 const current = getNormalizedImages(q)
                                 applyImagesUpdate(q, onUpdateMcqField, qIdx, [
                                   ...current,
@@ -777,114 +776,122 @@ export function CreateEditExamDialog({
                             }}
                           />
 
-                          {/* 4 Phương án lựa chọn */}
-                          <div className="space-y-1.5">
-                            <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 flex items-center justify-between">
-                              <span>Các phương án lựa chọn (Click vào khung để chọn đáp án ĐÚNG, click vào ô để gõ công thức):</span>
-                              <span className="text-[10px] text-indigo-600 dark:text-orange-400 font-semibold">
-                                Đáp án đúng: <strong>{q.options.find((o: any) => o.is_correct)?.label || 'Chưa chọn'}</strong>
-                              </span>
-                            </label>
+                          {q.type === 'true_false_group' || q.type === 'short_answer' ? (
+                            <ObjectiveAnswerEditor
+                              type={q.type}
+                              options={q.options}
+                              onChangeText={(index, value) => onUpdateMcqOption(qIdx, index, value)}
+                              onSetTruth={(index, value) => onSetStatementAnswer(qIdx, index, value)}
+                            />
+                          ) : q.type !== 'true_false' && (
+                            <div className="space-y-1.5">
+                              <label className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 flex items-center justify-between">
+                                <span>Các phương án lựa chọn (Click vào khung để chọn đáp án ĐÚNG, click vào ô để gõ công thức):</span>
+                                <span className="text-[10px] text-indigo-600 dark:text-orange-400 font-semibold">
+                                  Đáp án đúng: <strong>{q.options.find((o: any) => o.is_correct)?.label || 'Chưa chọn'}</strong>
+                                </span>
+                              </label>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {q.options.map((opt: any, optIdx: number) => {
-                                const isCorrect = opt.is_correct
-                                return (
-                                  <div
-                                    key={optIdx}
-                                    onClick={() => onSetCorrectMcqOption(qIdx, optIdx)}
-                                    className={`p-2 rounded-xl border text-xs flex items-center gap-2 cursor-pointer transition-all ${
-                                      isCorrect
-                                        ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 ring-1 ring-emerald-400'
-                                        : 'border-slate-200 dark:border-neutral-800 bg-slate-50/40 dark:bg-neutral-950/60 hover:border-slate-300 dark:hover:border-neutral-700'
-                                    }`}
-                                  >
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {q.options.map((opt: any, optIdx: number) => {
+                                  const isCorrect = opt.is_correct
+                                  return (
                                     <div
-                                      className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 transition-colors ${
+                                      key={optIdx}
+                                      onClick={() => onSetCorrectMcqOption(qIdx, optIdx)}
+                                      className={`p-2 rounded-xl border text-xs flex items-center gap-2 cursor-pointer transition-all ${
                                         isCorrect
-                                          ? 'bg-emerald-600 text-white shadow-xs'
-                                          : 'bg-white dark:bg-neutral-800 text-slate-500 dark:text-neutral-400 border border-slate-300 dark:border-neutral-700'
+                                          ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 ring-1 ring-emerald-400'
+                                          : 'border-slate-200 dark:border-neutral-800 bg-slate-50/40 dark:bg-neutral-950/60 hover:border-slate-300 dark:hover:border-neutral-700'
                                       }`}
                                     >
-                                      {opt.label}
-                                    </div>
-
-                                    <div className="flex-1 space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                      <div className="flex items-center gap-1.5">
-                                        <MathInput
-                                          value={opt.content}
-                                          onChange={(e) => onUpdateMcqOption(qIdx, optIdx, e.target.value)}
-                                          placeholder={`Phương án ${opt.label}...`}
-                                          className="h-7 text-xs bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
-                                        />
-                                        <label
-                                          className="h-7 px-1.5 rounded border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-slate-50 dark:hover:bg-neutral-800 flex items-center justify-center cursor-pointer shrink-0"
-                                          title={`Import ảnh cho đáp án ${opt.label}`}
-                                        >
-                                          <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />
-                                          <input
-                                            type="file"
-                                            accept="image/*"
-                                            className="hidden"
-                                            disabled={isUploadingSolutionImg}
-                                            onChange={(e) => {
-                                              const file = e.target.files?.[0]
-                                              if (file) onUploadOptionImage?.(qIdx, optIdx, file)
-                                              e.target.value = ''
-                                            }}
-                                          />
-                                        </label>
-                                        <button
-                                          type="button"
-                                          disabled={!hasApiKey}
-                                          onClick={() =>
-                                            openGeometryDrawer((url) =>
-                                              onUpdateMcqOptionImage?.(qIdx, optIdx, url)
-                                            )
-                                          }
-                                          title={
-                                            hasApiKey
-                                              ? `Vẽ hình 2D/3D cho đáp án ${opt.label}`
-                                              : 'Cần Gemini API Key để vẽ hình'
-                                          }
-                                          className={`h-7 px-1.5 rounded border flex items-center justify-center shrink-0 ${
-                                            hasApiKey
-                                              ? 'border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer'
-                                              : 'border-slate-200 dark:border-neutral-800 bg-slate-100 dark:bg-neutral-800 text-slate-400 opacity-50 cursor-not-allowed'
-                                          }`}
-                                        >
-                                          <Box className="h-3.5 w-3.5" />
-                                        </button>
+                                      <div
+                                        className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 transition-colors ${
+                                          isCorrect
+                                            ? 'bg-emerald-600 text-white shadow-xs'
+                                            : 'bg-white dark:bg-neutral-800 text-slate-500 dark:text-neutral-400 border border-slate-300 dark:border-neutral-700'
+                                        }`}
+                                      >
+                                        {opt.label}
                                       </div>
 
-                                      {opt.image_url && (
-                                        <div className="flex items-center gap-2 p-1 rounded border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950">
-                                          <img
-                                            src={opt.image_url}
-                                            alt={`Ảnh đáp án ${opt.label}`}
-                                            className="h-12 max-w-[120px] object-contain rounded"
+                                      <div className="flex-1 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                        <div className="flex items-center gap-1.5">
+                                          <MathInput
+                                            value={opt.content}
+                                            onChange={(e) => onUpdateMcqOption(qIdx, optIdx, e.target.value)}
+                                            placeholder={`Phương án ${opt.label}...`}
+                                            className="h-7 text-xs bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
                                           />
+                                          <label
+                                            className="h-7 px-1.5 rounded border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-slate-50 dark:hover:bg-neutral-800 flex items-center justify-center cursor-pointer shrink-0"
+                                            title={`Import ảnh cho đáp án ${opt.label}`}
+                                          >
+                                            <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />
+                                            <input
+                                              type="file"
+                                              accept="image/*"
+                                              className="hidden"
+                                              disabled={isUploadingSolutionImg}
+                                              onChange={(e) => {
+                                                const file = e.target.files?.[0]
+                                                if (file) onUploadOptionImage?.(qIdx, optIdx, file)
+                                                e.target.value = ''
+                                              }}
+                                            />
+                                          </label>
                                           <button
                                             type="button"
-                                            onClick={() => onUpdateMcqOptionImage?.(qIdx, optIdx, undefined)}
-                                            className="ml-auto text-[10px] text-rose-500 hover:text-rose-600 inline-flex items-center gap-0.5 cursor-pointer"
+                                            disabled={!hasApiKey}
+                                            onClick={() =>
+                                              openGeometryDrawer((url) =>
+                                                onUpdateMcqOptionImage?.(qIdx, optIdx, url)
+                                              )
+                                            }
+                                            title={
+                                              hasApiKey
+                                                ? `Vẽ hình 2D/3D cho đáp án ${opt.label}`
+                                                : 'Cần API Key để vẽ hình'
+                                            }
+                                            className={`h-7 px-1.5 rounded border flex items-center justify-center shrink-0 ${
+                                              hasApiKey
+                                                ? 'border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer'
+                                                : 'border-slate-200 dark:border-neutral-800 bg-slate-100 dark:bg-neutral-800 text-slate-400 opacity-50 cursor-not-allowed'
+                                            }`}
                                           >
-                                            <Trash2 className="h-3 w-3" /> Xóa
+                                            <Box className="h-3.5 w-3.5" />
                                           </button>
                                         </div>
+
+                                        {opt.image_url && (
+                                          <div className="flex items-center gap-2 p-1 rounded border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950">
+                                            <img
+                                              src={opt.image_url}
+                                              alt={`Ảnh đáp án ${opt.label}`}
+                                              className="h-12 max-w-[120px] object-contain rounded"
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() => onUpdateMcqOptionImage?.(qIdx, optIdx, undefined)}
+                                              className="ml-auto text-[10px] text-rose-500 hover:text-rose-600 inline-flex items-center gap-0.5 cursor-pointer"
+                                            >
+                                              <Trash2 className="h-3 w-3" /> Xóa
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {isCorrect && (
+                                        <Badge className="bg-emerald-600 text-white text-[9px] py-0 px-1.5 shrink-0">
+                                          Đúng
+                                        </Badge>
                                       )}
                                     </div>
-
-                                    {isCorrect && (
-                                      <Badge className="bg-emerald-600 text-white text-[9px] py-0 px-1.5 shrink-0">
-                                        Đúng
-                                      </Badge>
-                                    )}
-                                  </div>
-                                )
-                              })}
+                                  )
+                                })}
+                              </div>
                             </div>
-                          </div>
+                          )}
 
                           {/* Lời giải / Giải thích */}
                           <div className="space-y-1">
@@ -904,8 +911,6 @@ export function CreateEditExamDialog({
                     </div>
                   )}
                 </div>
-              )}
-            </div>
           )}
 
           {/* ĐỐI VỚI ĐỀ TẢI FILE PDF */}
@@ -1006,7 +1011,7 @@ export function CreateEditExamDialog({
           )}
 
           {/* ĐỐI VỚI ĐỀ TỰ LUẬN HOẶC HỖN HỢP: DANH SÁCH CÂU HỎI TỰ LUẬN */}
-          {(examFormat === 'essay' || examFormat === 'hybrid') && (
+          {examFormat === 'sections' && activeSection?.type === 'essay' && (
             <div className="border border-purple-100 dark:border-neutral-800 bg-purple-50/30 dark:bg-neutral-950/60 p-3.5 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-purple-950 dark:text-neutral-200 flex items-center gap-1.5">
@@ -1016,7 +1021,11 @@ export function CreateEditExamDialog({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={onAddEssayQuestion}
+                  ref={addQuestionButton}
+                  onClick={() => {
+                    essayFocus.focusOnAdd()
+                    onAddEssayQuestion()
+                  }}
                   className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-7 px-2.5 gap-1"
                 >
                   <Plus className="h-3.5 w-3.5" /> Thêm câu tự luận
@@ -1025,7 +1034,7 @@ export function CreateEditExamDialog({
 
               <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
                 {essayQuestions.map((eq, idx) => (
-                  <div key={idx} className="border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 rounded-lg p-3 space-y-2.5 text-xs shadow-2xs">
+                  <div key={idx} className="question-editor-card border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 rounded-lg p-3 space-y-2.5 text-xs shadow-2xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-800 dark:text-neutral-200">Câu tự luận {idx + 1}</span>
                       <div className="flex items-center gap-2">
@@ -1039,7 +1048,7 @@ export function CreateEditExamDialog({
                             className="w-16 h-7 text-xs font-bold text-purple-700 dark:text-purple-400 bg-white dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-center"
                           />
                         </div>
-                        {essayQuestions.length > 1 && (
+                        {essayQuestions.length > 0 && (
                           <button
                             type="button"
                             onClick={() => onRemoveEssayQuestion(idx)}
@@ -1054,6 +1063,7 @@ export function CreateEditExamDialog({
 
                     <div className="space-y-1">
                       <MathTextarea
+                        ref={idx === essayQuestions.length - 1 ? essayFocus.fieldRef : undefined}
                         label="Đề bài câu hỏi tự luận *"
                         rows={2}
                         value={eq.content}
@@ -1068,8 +1078,9 @@ export function CreateEditExamDialog({
                       isUploading={isUploadingSolutionImg}
                       hasApiKey={hasApiKey}
                       onUploadFiles={(files) => onUploadQuestionImage?.(idx, files, true)}
-                      onDrawGeometry={() =>
+                      onDrawGeometry={(onAdd) =>
                         openGeometryDrawer((url) => {
+                          onAdd()
                           const current = getNormalizedImages(eq)
                           applyImagesUpdate(eq, onUpdateEssayQuestion, idx, [
                             ...current,
@@ -1247,7 +1258,7 @@ export function CreateEditExamDialog({
           </Button>
           <Button
             size="sm"
-            disabled={isSubmitting}
+            disabled={sectionActionsDisabled || isPdfUploading}
             onClick={onSaveExam}
             className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs gap-1.5"
           >

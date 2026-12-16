@@ -24,10 +24,10 @@ export function ApiKeyNoticeDialog({ open, onOpenChange }: ApiKeyNoticeDialogPro
         <DialogHeader>
           <DialogTitle className="text-base font-bold flex items-center gap-2 text-purple-950 dark:text-purple-200">
             <Sparkles className="h-5 w-5 text-purple-600" />
-            Yêu cầu cấu hình Gemini API Key
+            Yêu cầu cấu hình API Key
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Để sử dụng tính năng quét đề tự động bằng AI, bạn cần cấu hình khóa Gemini API của riêng mình (hoàn toàn miễn phí).
+            Để sử dụng tính năng quét đề tự động bằng AI, bạn cần cấu hình API Key cho nhà cung cấp AI đang chọn.
           </DialogDescription>
         </DialogHeader>
 
@@ -38,7 +38,7 @@ export function ApiKeyNoticeDialog({ open, onOpenChange }: ApiKeyNoticeDialogPro
               Tài khoản chưa được thiết lập API Key
             </p>
             <p className="text-[11px] text-amber-800/90 dark:text-amber-400/90">
-              Hãy đến trang <strong>Hồ sơ cá nhân (Profile)</strong> để gắn Gemini API Key của bạn. Sau khi lưu, bạn có thể quét đề thi PDF không giới hạn.
+              Mở <strong>Hồ sơ</strong> để chọn nhà cung cấp AI và lưu khóa API tương ứng.
             </p>
           </div>
         </div>

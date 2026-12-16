@@ -11,6 +11,10 @@ export interface User {
   created_at: string
   gemini_api_key?: string | null
   has_gemini_api_key?: boolean
+  ai_provider?: 'gemini' | 'groq'
+  groq_api_key?: string | null
+  has_groq_api_key?: boolean
+  has_ai_api_key?: boolean
 }
 
 export interface SchoolClass {
@@ -62,7 +66,7 @@ export interface Question {
   chapter_id: number | null
   subject_id: number
   created_by: number
-  type: 'single' | 'multiple' | 'true_false' | 'fill' | 'essay'
+  type: 'single' | 'multiple' | 'true_false' | 'true_false_group' | 'short_answer' | 'fill' | 'essay'
   content: string
   difficulty: 'easy' | 'medium' | 'hard' | 'very_hard'
   has_image: boolean

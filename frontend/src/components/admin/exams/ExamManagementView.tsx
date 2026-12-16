@@ -1,25 +1,29 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { createObjectiveQuestion } from '@/components/admin/exams/ObjectiveAnswerEditor'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   BookOpen,
-  ListChecks,
-  FileSignature,
+  Plus,
   FileCheck,
-  FileUp,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { apiClient } from '@/lib/api/client'
+import { apiClient, PDF_SCAN_TIMEOUT_MS } from '@/lib/api/client'
+import { hasKeyForProvider } from '@/components/ai/AiProviderSelector'
 import { useAuthStore } from '@/stores/authStore'
 import { ExamCard } from '@/components/admin/exams/ExamCard'
 import { ExamDetailDialog } from '@/components/admin/exams/ExamDetailDialog'
 import { CreateEditExamDialog } from '@/components/admin/exams/CreateEditExamDialog'
 import { ExamShareDialog } from '@/components/admin/exams/ExamShareDialog'
 import { ApiKeyNoticeDialog } from '@/components/admin/exams/ApiKeyNoticeDialog'
+import {
+  groupExamQuestions, matchScannedExamSections,
+  type ExamFormat, type ExamQuestionGroup, type ExamSection, type ExamSectionType, type ScannedExamSection,
+} from '@/lib/examSections'
 import { useHighlightParam } from '@/hooks/useHighlightParam'
 
 export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank' }) {
@@ -42,7 +46,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
 
   // Dialog Tạo đề thi mới (Trắc nghiệm, Tự luận, Hỗn hợp hoặc Upload PDF)
   const [createExamDialogOpen, setCreateExamDialogOpen] = useState(false)
-  const [examFormat, setExamFormat] = useState<'mcq' | 'essay' | 'pdf' | 'hybrid'>('mcq')
+  const [examFormat, setExamFormat] = useState<ExamFormat>('sections')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isUploadingSolutionImg, setIsUploadingSolutionImg] = useState(false)
   const [editingExamId, setEditingExamId] = useState<number | null>(null)
@@ -60,10 +64,10 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
   const [pdfFile, setPdfFile] = useState<{ name: string; size: string; dataUrl: string } | null>(null)
   const [isPdfUploading, setIsPdfUploading] = useState(false)
   const [isScanningAi, setIsScanningAi] = useState(false)
+  const scanRequest = useRef<AbortController | null>(null)
   const [pdfBase64, setPdfBase64] = useState<string | null>(null)
 
   // Form State cho Đề Trắc nghiệm (Tự động tạo hoặc Thủ công)
-  const [mcqMode, setMcqMode] = useState<'auto' | 'manual'>('auto')
   const [questionCount, setQuestionCount] = useState('10')
   const [showSolutionMode, setShowSolutionMode] = useState<'during' | 'after_submit' | 'never'>('after_submit')
 
@@ -73,14 +77,30 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
   // Form State cho Đề Tự luận (Danh sách các câu hỏi tự luận, bắt đầu trống)
   const [essayQuestions, setEssayQuestions] = useState<any[]>([])
 
+  const [sections, setSections] = useState<ExamSection[]>([])
+  const [activeSectionId, setActiveSectionId] = useState<number | null>(null)
+  const activeSection = sections.find((section) => section.id === activeSectionId)
+  const sectionsWithCounts = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const questions of [mcqQuestions, essayQuestions]) {
+      for (const question of questions) {
+        const id = question.sectionId
+        counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+    }
+    return sections.map(section => ({ ...section, count: counts.get(section.id) ?? 0 }))
+  }, [sections, mcqQuestions, essayQuestions])
+  const mcqIndexes = mcqQuestions.flatMap((question, index) => question.sectionId === activeSectionId ? [index] : [])
+  const essayIndexes = essayQuestions.flatMap((question, index) => question.sectionId === activeSectionId ? [index] : [])
+
   // Dialog Quản lý chia sẻ email học sinh cho đề Private
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [selectedExamForShare, setSelectedExamForShare] = useState<any>(null)
   const [newShareEmails, setNewShareEmails] = useState('')
 
-  // Dialog Yêu cầu cấu hình Gemini API Key
+  // Dialog Yêu cầu cấu hình API Key
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false)
-  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
+  const hasApiKey = hasKeyForProvider(user, user?.ai_provider ?? 'gemini')
 
   const fetchExams = async () => {
     try {
@@ -125,16 +145,64 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
     }
   }
 
-  // Thêm câu hỏi tự luận mới
+  const applyDraftGroups = (groups: ExamQuestionGroup<any>[], append = false) => {
+    const mcqs = []
+    const essays = []
+    for (const { section, questions: items } of groups) {
+      for (const question of items) {
+        const draft = {
+          ...question,
+          type: question.type || section.type,
+          sectionId: section.id,
+          score: question.score ?? (section.type === 'essay' ? 2 : 1),
+          solution: question.solution ?? '',
+          options: question.options ?? [],
+        }
+        if (section.type === 'essay') essays.push(draft)
+        else mcqs.push(draft)
+      }
+    }
+    if (!append) setSections(groups.map(({ section }) => section))
+    setActiveSectionId(groups[0]?.section.id ?? null)
+    setMcqQuestions((prev) => append ? [...prev, ...mcqs] : mcqs)
+    setEssayQuestions((prev) => append ? [...prev, ...essays] : essays)
+  }
+
+  const loadDraftQuestions = (questions: any[]) => applyDraftGroups(groupExamQuestions(questions))
+
+  const handleAddSection = (type: ExamSectionType) => {
+    const id = Math.max(0, ...sections.map((section) => section.id)) + 1
+    setSections((prev) => [...prev, { id, type }])
+    setActiveSectionId(id)
+  }
+
+  const handleMoveSection = (id: number, direction: -1 | 1) => {
+    setSections((prev) => {
+      const index = prev.findIndex((section) => section.id === id)
+      const target = index + direction
+      if (index < 0 || target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      const [section] = next.splice(index, 1)
+      next.splice(target, 0, section)
+      return next
+    })
+  }
+
+  const handleRemoveSection = (id: number) => {
+    if ([...mcqQuestions, ...essayQuestions].some((question) => question.sectionId === id)
+      && !window.confirm('Xóa phần này cùng các câu hỏi trong phần?')) return
+    const remaining = sections.filter((section) => section.id !== id)
+    setSections(remaining)
+    if (activeSectionId === id) setActiveSectionId(remaining[0]?.id ?? null)
+    setMcqQuestions((prev) => prev.filter((question) => question.sectionId !== id))
+    setEssayQuestions((prev) => prev.filter((question) => question.sectionId !== id))
+  }
+
   const handleAddEssayQuestion = () => {
-    const nextIndex = essayQuestions.length + 1
+    if (activeSection?.type !== 'essay') return
     setEssayQuestions((prev) => [
       ...prev,
-      {
-        content: `Bài ${nextIndex} (2.0 điểm): Nhập nội dung câu hỏi tự luận tại đây...`,
-        score: 2.0,
-        solution: 'Hướng dẫn giải và biểu điểm chi tiết...',
-      }
+      { type: 'essay', sectionId: activeSection.id, content: '', score: 2, solution: '' },
     ])
   }
 
@@ -151,22 +219,22 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
   }
 
   // Thêm/Xóa/Sửa câu hỏi Trắc nghiệm Thủ công
-  const handleAddMcqQuestion = () => {
-    const nextIdx = mcqQuestions.length + 1
-    setMcqQuestions((prev) => [
-      ...prev,
-      {
-        content: `Câu ${nextIdx}: Nhập nội dung câu hỏi trắc nghiệm...`,
-        score: 1.0,
-        solution: '',
-        options: [
-          { label: 'A', content: '', is_correct: true },
-          { label: 'B', content: '', is_correct: false },
-          { label: 'C', content: '', is_correct: false },
-          { label: 'D', content: '', is_correct: false },
-        ],
-      },
-    ])
+  const handleAddMcqQuestion = (standaloneTrueFalse = false) => {
+    if (!activeSection || activeSection.type === 'essay') return
+    const type = activeSection.type === 'true_false_group' && standaloneTrueFalse
+      ? 'true_false'
+      : activeSection.type
+    const draft = { ...createObjectiveQuestion(type), sectionId: activeSection.id }
+    setMcqQuestions((prev) => [...prev, draft])
+  }
+
+  const handleSetStatementAnswer = (questionIndex: number, optionIndex: number, value: boolean) => {
+    setMcqQuestions((prev) => prev.map((question, index) => index === questionIndex ? {
+      ...question,
+      options: question.options.map((option: any, index: number) =>
+        index === optionIndex ? { ...option, is_correct: value } : option
+      ),
+    } : question))
   }
 
   const handleRemoveMcqQuestion = (index: number) => {
@@ -262,8 +330,9 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
     }
   }
 
-  // Quét đề thi PDF bằng AI Gemini và tự động điền vào Form
+  // Quét đề thi PDF bằng AI và tự động điền vào Form
   const handleScanPdfWithAi = async (fileToScan?: File) => {
+    if (scanRequest.current) return
     if (!hasApiKey) {
       setApiKeyModalOpen(true)
       return
@@ -275,48 +344,56 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
       return
     }
 
+    const scan = new AbortController()
+    scanRequest.current = scan
+    const scanMode = examFormat === 'sections' ? 'sections' : 'all'
+    const sectionTypes = [...new Set(sections.map(({ type }) => type))]
+    const requestOptions = {
+      timeout: PDF_SCAN_TIMEOUT_MS,
+      signal: scan.signal,
+    }
     try {
       setIsScanningAi(true)
-      const modeLabel = examFormat === 'mcq' ? 'trắc nghiệm' : examFormat === 'essay' ? 'tự luận' : 'toàn bộ đề thi'
-      toast.info(`Trí tuệ nhân tạo Gemini đang quét file PDF, trích xuất ${modeLabel}... Vui lòng đợi trong giây lát!`)
+      toast.info('AI đang quét đề PDF…')
 
       let res: any
       if (file) {
         const formData = new FormData()
         formData.append('file', file)
-        formData.append('mode', examFormat)
+        formData.append('mode', scanMode)
+        if (scanMode === 'sections') {
+          sectionTypes.forEach((type) => formData.append('section_types', type))
+        }
         if (examFormat === 'pdf') {
           formData.append('save_pdf_to_cloud', 'true')
         }
-        res = await apiClient.post('/ai/scan-pdf', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          timeout: 120000,
-        })
+        res = await apiClient.post('/ai/scan-pdf', formData, requestOptions)
       } else {
         res = await apiClient.post(
           '/ai/scan-pdf',
           {
             pdf_base64: pdfBase64,
-            mode: examFormat,
+            mode: scanMode,
+            section_types: scanMode === 'sections' ? sectionTypes : undefined,
             save_pdf_to_cloud: examFormat === 'pdf',
           },
-          {
-            timeout: 120000,
-          }
+          requestOptions
         )
       }
 
+      if (scan.signal.aborted) return
       const data = res.data?.data
       if (!data) {
         throw new Error(res.data?.message || 'Không nhận được dữ liệu trích xuất từ AI.')
       }
 
-      // 1. Điền tự động các trường thông tin chung
-      if (data.title) setTitle(data.title)
-      if (data.grade) setGrade(String(data.grade))
-      if (data.duration_minutes) setDuration(String(data.duration_minutes))
-      if (data.total_score) setTotalScore(String(data.total_score))
-      if (data.difficulty) setDifficulty(data.difficulty)
+      if (examFormat === 'pdf' || !sections.length) {
+        if (!title.trim() && data.title) setTitle(data.title)
+        if (data.grade) setGrade(String(data.grade))
+        if (data.duration_minutes) setDuration(String(data.duration_minutes))
+        if (data.total_score) setTotalScore(String(data.total_score))
+        if (data.difficulty) setDifficulty(data.difficulty)
+      }
 
       // 2. Chỉ lưu liên kết PDF khi tạo đề ở tab "Chỉ file PDF"
       if (examFormat === 'pdf' && data.pdf_url) {
@@ -325,52 +402,42 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
           size: 'Đã lưu Cloudinary',
           dataUrl: data.pdf_url,
         })
-      } else if (examFormat !== 'pdf') {
-        // Các hình thức Trắc nghiệm / Tự luận tuyệt đối KHÔNG lưu file PDF về cloud
-        setPdfFile(null)
       }
 
-      // 3. Phân tách danh sách câu hỏi Trắc nghiệm và Tự luận theo tab hiện tại
-      const mcqList = Array.isArray(data.mcq_questions) ? data.mcq_questions : []
-      const essayList = Array.isArray(data.essay_questions) ? data.essay_questions : []
-
-      if (examFormat === 'mcq') {
-        if (mcqList.length > 0) {
-          setMcqQuestions(mcqList)
-          setMcqMode('manual')
-          toast.success(`AI đã trích xuất thành công ${mcqList.length} câu hỏi trắc nghiệm!`)
+      if (examFormat === 'sections') {
+        if (!Array.isArray(data.sections)) {
+          toast.error('Kết quả quét chưa có cấu trúc các phần của PDF.')
+          return
+        }
+        const scanned: ScannedExamSection<any>[] = data.sections
+        const groups = matchScannedExamSections(sections, scanned)
+        const count = groups.reduce((sum, group) => sum + group.questions.length, 0)
+        if (count) {
+          applyDraftGroups(groups, sections.length > 0)
+          toast.success(sections.length
+            ? `Đã thêm ${count} câu hỏi vào ${groups.length} phần đã chọn.`
+            : `Đã tạo ${groups.length} phần từ PDF và nhập ${count} câu hỏi.`)
         } else {
-          toast.warning('AI không tìm thấy câu hỏi trắc nghiệm nào trong file.')
+          toast.warning(sections.length
+            ? 'PDF không có câu hỏi phù hợp với các phần đã chọn.'
+            : 'AI chưa tìm thấy câu hỏi trong PDF.')
         }
-      } else if (examFormat === 'essay') {
-        if (essayList.length > 0) {
-          setEssayQuestions(essayList)
-          toast.success(`AI đã trích xuất thành công ${essayList.length} bài toán tự luận!`)
-        } else {
-          toast.warning('AI không tìm thấy bài toán tự luận nào trong file.')
-        }
-      } else if (examFormat === 'hybrid') {
-        if (mcqList.length > 0) {
-          setMcqQuestions(mcqList)
-          setMcqMode('manual')
-        }
-        if (essayList.length > 0) {
-          setEssayQuestions(essayList)
-        }
-        toast.success(`AI đã quét xong: ${mcqList.length} câu trắc nghiệm & ${essayList.length} câu tự luận!`)
-      } else if (examFormat === 'pdf') {
-        toast.success('Đã tải lên và đọc thông tin đề thi PDF thành công!')
+      } else {
+        toast.success('Đã tải lên và đọc thông tin đề thi PDF.')
       }
     } catch (err: any) {
-      console.error('Lỗi quét PDF AI:', err)
+      if (scan.signal.aborted) return
       const serverMsg = err.response?.data?.message || err.message
-      if (err.response?.data?.data?.requires_api_key || serverMsg?.includes('Gemini API Key')) {
+      if (err.response?.data?.data?.requires_api_key) {
         setApiKeyModalOpen(true)
         return
       }
       toast.error(serverMsg || 'Quét đề bằng AI thất bại. Vui lòng thử lại.')
     } finally {
-      setIsScanningAi(false)
+      if (scanRequest.current === scan) {
+        scanRequest.current = null
+        setIsScanningAi(false)
+      }
     }
   }
 
@@ -531,9 +598,9 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
   }
 
   // Reset form tạo đề
-  const handleOpenCreateDialog = (format: 'mcq' | 'essay' | 'pdf' | 'hybrid') => {
+  const handleOpenCreateDialog = () => {
     setEditingExamId(null)
-    setExamFormat(format)
+    setExamFormat('sections')
     setTitle('')
     setGrade('9')
     setDuration('45')
@@ -546,8 +613,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
     setPdfBase64(null)
     setIsScanningAi(false)
     setShowSolutionMode('after_submit')
-    setMcqQuestions([])
-    setEssayQuestions([])
+    loadDraftQuestions([])
     setCreateExamDialogOpen(true)
   }
 
@@ -584,63 +650,13 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
           size: 'File hiện tại',
           dataUrl: detail.pdf_url,
         })
-        setMcqQuestions([])
-        setEssayQuestions([])
+        loadDraftQuestions([])
       } else {
-        const allQuestions = Array.isArray(detail.questions) ? detail.questions : []
-        const mcqs = allQuestions.filter((q: any) => q.type !== 'essay' && q.options && q.options.length > 0)
-        const essays = allQuestions.filter((q: any) => q.type === 'essay' || !q.options || q.options.length === 0)
-
-        setMcqQuestions(
-          mcqs.map((q: any) => ({
-            id: q.id,
-            content: q.content || '',
-            score: q.score || 1.0,
-            image_url: q.image_url || undefined,
-            images:
-              Array.isArray(q.images) && q.images.length > 0
-                ? q.images
-                : q.image_url
-                ? [{ url: q.image_url, caption: '' }]
-                : [],
-            solution: q.solution || '',
-            solution_image_url: q.solution_image_url || undefined,
-            options: (q.options || []).map((o: any) => ({
-              id: o.id,
-              label: o.label || 'A',
-              content: o.content || '',
-              image_url: o.image_url || undefined,
-              is_correct: Boolean(o.is_correct),
-            })),
-          }))
-        )
-
-        setEssayQuestions(
-          essays.map((q: any) => ({
-            id: q.id,
-            content: q.content || '',
-            score: q.score || 2.0,
-            image_url: q.image_url || undefined,
-            images:
-              Array.isArray(q.images) && q.images.length > 0
-                ? q.images
-                : q.image_url
-                ? [{ url: q.image_url, caption: '' }]
-                : [],
-            solution: q.solution || '',
-            solution_image_url: q.solution_image_url || undefined,
-          }))
-        )
-
-        if (mcqs.length > 0 && essays.length > 0) {
-          setExamFormat('hybrid')
-        } else if (essays.length > 0) {
-          setExamFormat('essay')
-        } else {
-          setExamFormat('mcq')
-          setMcqMode('manual')
-        }
+        setExamFormat('sections')
+        setPdfFile(null)
+        loadDraftQuestions(Array.isArray(detail.questions) ? detail.questions : [])
       }
+      setPdfBase64(null)
 
       setCreateExamDialogOpen(true)
     } catch (err: any) {
@@ -650,6 +666,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
 
   // Lưu Đề thi mới hoặc Cập nhật đề thi đã có
   const handleSaveExam = async () => {
+    if (isScanningAi || isPdfUploading || isUploadingSolutionImg || isSubmitting) return
     if (!title.trim()) {
       toast.error('Vui lòng nhập tên đề thi!')
       return
@@ -663,184 +680,81 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
       return
     }
 
+    const questions = []
+    if (examFormat === 'sections') {
+      if (!sections.length) {
+        toast.error('Hãy thêm ít nhất một phần vào đề.')
+        return
+      }
+      for (const [index, section] of sections.entries()) {
+        const items = (section.type === 'essay' ? essayQuestions : mcqQuestions)
+          .filter((question) => question.sectionId === section.id)
+        if (!items.length) {
+          toast.error(`Phần ${index + 1} chưa có câu hỏi.`)
+          return
+        }
+        for (const [questionIndex, question] of items.entries()) {
+          const { sectionId, ...entry } = question
+          const label = `Phần ${index + 1}, câu ${questionIndex + 1}`
+          let error = ''
+          if (!entry.content?.trim()) {
+            error = 'hãy nhập nội dung câu hỏi.'
+          } else if (!Number.isFinite(entry.score) || entry.score <= 0) {
+            error = 'điểm câu hỏi phải lớn hơn 0.'
+          } else if (entry.type === 'true_false_group') {
+            if (entry.options?.length !== 4 || entry.options.some((option: any) =>
+              !option.content?.trim() || typeof option.is_correct !== 'boolean'
+            )) error = 'hãy nhập đủ bốn nhận định và chọn đáp án cho từng nhận định.'
+          } else if (section.type === 'short_answer') {
+            if (!entry.options?.[0]?.content?.trim()) error = 'hãy nhập đáp án ngắn.'
+          } else if (entry.type === 'true_false' && entry.options?.filter((option: any) => option.is_correct === true).length !== 1) {
+            error = 'hãy chọn Đúng hoặc Sai làm đáp án.'
+          } else if (section.type === 'single' && !entry.options?.some((option: any) => option.is_correct)) {
+            error = 'hãy chọn đáp án đúng.'
+          }
+          if (error) {
+            toast.error(`${label}: ${error}`)
+            return
+          }
+          questions.push({ ...entry, section_index: index + 1, section_title: section.title ?? null })
+        }
+      }
+    }
+
+    if (examFormat === 'pdf' && !pdfFile?.dataUrl) {
+      toast.error('Vui lòng tải lên file PDF đề thi.')
+      return
+    }
+
     try {
       setIsSubmitting(true)
-
-      // NẾU ĐANG CHỈNH SỬA ĐỀ THI ĐÃ CÓ
+      const common = {
+        title: title.trim(),
+        grade: Number(grade),
+        duration_minutes: Number(duration),
+        total_score: Number(totalScore),
+        difficulty,
+        show_solution_mode: showSolutionMode,
+      }
+      const payload = {
+        ...common,
+        type: examFormat === 'pdf' ? 'pdf' : 'test',
+        pdf_url: examFormat === 'pdf' ? pdfFile?.dataUrl : null,
+        questions,
+      }
       if (editingExamId) {
-        let payload: any = {
-          title: title.trim(),
-          grade: Number(grade),
-          duration_minutes: Number(duration),
-          total_score: Number(totalScore),
-          difficulty,
-          show_solution_mode: showSolutionMode,
-        }
-
-        if (examFormat === 'pdf') {
-          payload.type = 'pdf'
-          payload.pdf_url = pdfFile?.dataUrl || ''
-        } else if (examFormat === 'hybrid') {
-          if (mcqQuestions.length === 0 && essayQuestions.length === 0) {
-            toast.error('Đề thi hỗn hợp phải có ít nhất một câu hỏi!')
-            setIsSubmitting(false)
-            return
-          }
-          payload.type = 'test'
-          payload.mcq_questions = mcqQuestions
-          payload.essay_questions = essayQuestions
-        } else if (examFormat === 'mcq') {
-          if (mcqQuestions.length === 0) {
-            toast.error('Đề thi trắc nghiệm phải có ít nhất một câu hỏi!')
-            setIsSubmitting(false)
-            return
-          }
-          for (let i = 0; i < mcqQuestions.length; i++) {
-            const q = mcqQuestions[i]
-            if (!q.content?.trim()) {
-              toast.error(`Vui lòng nhập nội dung cho Câu hỏi ${i + 1}!`)
-              setIsSubmitting(false)
-              return
-            }
-            const hasCorrect = q.options?.some((o: any) => o.is_correct)
-            if (!hasCorrect) {
-              toast.error(`Vui lòng chọn một đáp án đúng cho Câu hỏi ${i + 1}!`)
-              setIsSubmitting(false)
-              return
-            }
-          }
-          payload.type = 'test'
-          payload.questions = mcqQuestions
-        } else if (examFormat === 'essay') {
-          if (essayQuestions.length === 0) {
-            toast.error('Đề thi tự luận phải có ít nhất một câu hỏi tự luận!')
-            setIsSubmitting(false)
-            return
-          }
-          payload.type = 'test'
-          payload.essay_questions = essayQuestions
-        }
-
         const res = await apiClient.put(`/exams/${editingExamId}`, payload)
-        toast.success(res.data?.message || 'Đã cập nhật đề thi thành công!')
+        toast.success(res.data?.message || 'Đã cập nhật đề thi.')
         setCreateExamDialogOpen(false)
         setEditingExamId(null)
         fetchExams()
         return
       }
 
-      let res: any
-
-      if (examFormat === 'pdf') {
-        // TẠO ĐỀ THI TỪ FILE PDF RIÊNG BIỆT (Chỉ chế độ này mới lưu PDF về Cloud)
-        if (!pdfFile?.dataUrl) {
-          toast.error('Vui lòng tải lên file PDF đề thi từ máy tính!')
-          setIsSubmitting(false)
-          return
-        }
-
-        res = await apiClient.post('/exams', {
-          title: title.trim(),
-          grade: Number(grade),
-          duration_minutes: Number(duration),
-          total_score: Number(totalScore),
-          difficulty,
-          type: 'pdf',
-          visibility,
-          shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          pdf_url: pdfFile.dataUrl,
-        })
-      } else if (examFormat === 'hybrid') {
-        // Đề HỖN HỢP: Cả Trắc nghiệm lẫn Tự luận (KHÔNG lưu file PDF)
-        if (mcqQuestions.length === 0 && essayQuestions.length === 0) {
-          toast.error('Đề thi hỗn hợp phải có ít nhất một câu hỏi!')
-          setIsSubmitting(false)
-          return
-        }
-
-        res = await apiClient.post('/exams', {
-          title: title.trim(),
-          grade: Number(grade),
-          duration_minutes: Number(duration),
-          total_score: Number(totalScore),
-          difficulty,
-          type: 'test',
-          visibility,
-          shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          show_solution_mode: showSolutionMode,
-          questions: mcqQuestions,
-          essay_questions: essayQuestions,
-        })
-      } else if (examFormat === 'mcq' && mcqMode === 'auto') {
-        // Tự động sinh trắc nghiệm theo số lượng câu từ ngân hàng (KHÔNG lưu file PDF)
-        res = await apiClient.post('/exams/generate', {
-          title: title.trim(),
-          grade: Number(grade),
-          question_count: Number(questionCount),
-          duration_minutes: Number(duration),
-          difficulty,
-          total_score: Number(totalScore),
-          visibility,
-          shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          show_solution_mode: showSolutionMode,
-        })
-      } else if (examFormat === 'mcq' && mcqMode === 'manual') {
-        // Trắc nghiệm nhập thủ công (KHÔNG lưu file PDF)
-        if (mcqQuestions.length === 0) {
-          toast.error('Đề thi trắc nghiệm thủ công phải có ít nhất một câu hỏi!')
-          setIsSubmitting(false)
-          return
-        }
-
-        // Kiểm tra nội dung câu hỏi và đáp án đúng
-        for (let i = 0; i < mcqQuestions.length; i++) {
-          const q = mcqQuestions[i]
-          if (!q.content?.trim()) {
-            toast.error(`Vui lòng nhập nội dung cho Câu hỏi ${i + 1}!`)
-            setIsSubmitting(false)
-            return
-          }
-          const hasCorrect = q.options?.some((o: any) => o.is_correct)
-          if (!hasCorrect) {
-            toast.error(`Vui lòng chọn một đáp án đúng cho Câu hỏi ${i + 1}!`)
-            setIsSubmitting(false)
-            return
-          }
-        }
-
-        res = await apiClient.post('/exams', {
-          title: title.trim(),
-          grade: Number(grade),
-          duration_minutes: Number(duration),
-          total_score: Number(totalScore),
-          difficulty,
-          type: 'test',
-          visibility,
-          shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          show_solution_mode: showSolutionMode,
-          questions: mcqQuestions,
-        })
-      } else if (examFormat === 'essay') {
-        // Tạo đề tự luận (KHÔNG lưu file PDF)
-        if (essayQuestions.length === 0) {
-          toast.error('Đề thi tự luận phải có ít nhất một câu hỏi tự luận!')
-          setIsSubmitting(false)
-          return
-        }
-
-        res = await apiClient.post('/exams', {
-          title: title.trim(),
-          grade: Number(grade),
-          duration_minutes: Number(duration),
-          total_score: Number(totalScore),
-          difficulty,
-          type: 'test',
-          visibility,
-          shared_emails: visibility === 'private' ? sharedEmails : undefined,
-          show_solution_mode: showSolutionMode,
-          essay_questions: essayQuestions,
-        })
-      }
+      const sharing = { visibility, shared_emails: visibility === 'private' ? sharedEmails : undefined }
+      const res = examFormat === 'bank'
+        ? await apiClient.post('/exams/generate', { ...common, ...sharing, question_count: Number(questionCount) })
+        : await apiClient.post('/exams', { ...payload, ...sharing })
 
       toast.success(res.data?.message || 'Đã tạo đề thi thành công!')
       setCreateExamDialogOpen(false)
@@ -1023,31 +937,9 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
         </div>
 
         {canCreateExam && (
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Nút Tạo đề Trắc nghiệm */}
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 h-10 shadow-sm"
-              onClick={() => handleOpenCreateDialog('mcq')}
-            >
-              <ListChecks className="h-4 w-4" /> Tạo đề Trắc nghiệm
-            </Button>
-
-            {/* Nút Tạo đề Tự luận */}
-            <Button
-              className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5 h-10 shadow-sm"
-              onClick={() => handleOpenCreateDialog('essay')}
-            >
-              <FileSignature className="h-4 w-4" /> Tạo đề Tự luận
-            </Button>
-
-            {/* Nút Tải lên đề PDF riêng biệt */}
-            <Button
-              className="bg-rose-600 hover:bg-rose-700 text-white text-xs gap-1.5 h-10 shadow-sm shadow-rose-600/20"
-              onClick={() => handleOpenCreateDialog('pdf')}
-            >
-              <FileUp className="h-4 w-4" /> Tải lên đề PDF
-            </Button>
-          </div>
+          <Button className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5" onClick={handleOpenCreateDialog}>
+            <Plus className="h-4 w-4" /> Tạo đề
+          </Button>
         )}
       </div>
 
@@ -1107,25 +999,10 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
           <h3 className="font-bold text-slate-800 text-sm">Chưa có đề thi nào trong mục này</h3>
           <p className="text-xs text-slate-500 mt-1 mb-4">
             {canCreateExam
-              ? 'Hãy bắt đầu bằng cách tạo đề thi trắc nghiệm hoặc đề thi tự luận mới.'
+              ? 'Tạo đề để bắt đầu soạn câu hỏi.'
               : 'Chưa có đề thi nào từ giáo viên trong mục này.'}
           </p>
-          {canCreateExam && (
-            <div className="flex justify-center gap-3">
-              <Button
-                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
-                onClick={() => handleOpenCreateDialog('mcq')}
-              >
-                <ListChecks className="h-4 w-4 mr-1.5" /> Tạo đề Trắc nghiệm
-              </Button>
-              <Button
-                className="bg-purple-600 hover:bg-purple-700 text-white text-xs"
-                onClick={() => handleOpenCreateDialog('essay')}
-              >
-                <FileSignature className="h-4 w-4 mr-1.5" /> Tạo đề Tự luận
-              </Button>
-            </div>
-          )}
+
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -1162,7 +1039,12 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
         open={createExamDialogOpen}
         onOpenChange={(open) => {
           setCreateExamDialogOpen(open)
-          if (!open) setEditingExamId(null)
+          if (!open) {
+            scanRequest.current?.abort()
+            scanRequest.current = null
+            setIsScanningAi(false)
+            setEditingExamId(null)
+          }
         }}
         editingExamId={editingExamId}
         examFormat={examFormat}
@@ -1186,14 +1068,18 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
         isPdfUploading={isPdfUploading}
         isScanningAi={isScanningAi}
         hasApiKey={hasApiKey}
-        mcqMode={mcqMode}
-        setMcqMode={setMcqMode}
         questionCount={questionCount}
         setQuestionCount={setQuestionCount}
         showSolutionMode={showSolutionMode}
         setShowSolutionMode={setShowSolutionMode}
-        mcqQuestions={mcqQuestions}
-        essayQuestions={essayQuestions}
+        sections={sectionsWithCounts}
+        activeSectionId={activeSectionId}
+        onSelectSection={setActiveSectionId}
+        onAddSection={handleAddSection}
+        onMoveSection={handleMoveSection}
+        onRemoveSection={handleRemoveSection}
+        mcqQuestions={mcqIndexes.map((index) => mcqQuestions[index])}
+        essayQuestions={essayIndexes.map((index) => essayQuestions[index])}
         isSubmitting={isSubmitting}
         isUploadingSolutionImg={isUploadingSolutionImg}
         isTeacher={isTeacher}
@@ -1202,17 +1088,18 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
         onPdfUpload={handlePdfUpload}
         onScanPdfWithAi={handleScanPdfWithAi}
         onAddMcqQuestion={handleAddMcqQuestion}
-        onRemoveMcqQuestion={handleRemoveMcqQuestion}
-        onUpdateMcqField={handleUpdateMcqField}
-        onUpdateMcqOption={handleUpdateMcqOption}
-        onSetCorrectMcqOption={handleSetCorrectMcqOption}
+        onRemoveMcqQuestion={(index) => handleRemoveMcqQuestion(mcqIndexes[index])}
+        onUpdateMcqField={(index, ...args) => handleUpdateMcqField(mcqIndexes[index], ...args)}
+        onUpdateMcqOption={(index, ...args) => handleUpdateMcqOption(mcqIndexes[index], ...args)}
+        onSetCorrectMcqOption={(index, ...args) => handleSetCorrectMcqOption(mcqIndexes[index], ...args)}
+        onSetStatementAnswer={(index, ...args) => handleSetStatementAnswer(mcqIndexes[index], ...args)}
         onAddEssayQuestion={handleAddEssayQuestion}
-        onRemoveEssayQuestion={handleRemoveEssayQuestion}
-        onUpdateEssayQuestion={handleUpdateEssayQuestion}
-        onUploadSolutionImage={handleUploadSolutionImage}
-        onUploadQuestionImage={handleUploadQuestionImage}
-        onUploadOptionImage={handleUploadOptionImage}
-        onUpdateMcqOptionImage={handleUpdateMcqOptionImage}
+        onRemoveEssayQuestion={(index) => handleRemoveEssayQuestion(essayIndexes[index])}
+        onUpdateEssayQuestion={(index, ...args) => handleUpdateEssayQuestion(essayIndexes[index], ...args)}
+        onUploadSolutionImage={(index, file, essay) => handleUploadSolutionImage((essay ? essayIndexes : mcqIndexes)[index], file, essay)}
+        onUploadQuestionImage={(index, files, essay) => handleUploadQuestionImage((essay ? essayIndexes : mcqIndexes)[index], files, essay)}
+        onUploadOptionImage={(index, ...args) => handleUploadOptionImage(mcqIndexes[index], ...args)}
+        onUpdateMcqOptionImage={(index, ...args) => handleUpdateMcqOptionImage(mcqIndexes[index], ...args)}
         onSaveExam={handleSaveExam}
       />
 

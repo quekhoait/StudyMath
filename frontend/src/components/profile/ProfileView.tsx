@@ -20,7 +20,8 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/authStore'
-import { authApi } from '@/lib/api/auth'
+import { authApi, type UpdateProfileRequest } from '@/lib/api/auth'
+import { AiProviderSelector, hasKeyForProvider, type AiProviderType } from '@/components/ai/AiProviderSelector'
 import { apiClient } from '@/lib/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,8 +48,10 @@ export function ProfileView() {
   const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [isChangingPass, setIsChangingPass] = useState(false)
 
-  // State Gemini API Key
+  // State AI Provider & API Key
+  const [aiProvider, setAiProvider] = useState<AiProviderType>('gemini')
   const [geminiApiKey, setGeminiApiKey] = useState('')
+  const [groqApiKey, setGroqApiKey] = useState('')
   const [showApiKey, setShowApiKey] = useState(false)
   const [isSavingApiKey, setIsSavingApiKey] = useState(false)
 
@@ -56,7 +59,9 @@ export function ProfileView() {
     if (user) {
       setName(user.name || '')
       setAvatar(user.avatar || '')
+      setAiProvider(user.ai_provider === 'groq' ? 'groq' : 'gemini')
       setGeminiApiKey(user.gemini_api_key || '')
+      setGroqApiKey(user.groq_api_key || '')
     }
   }, [user])
 
@@ -160,33 +165,30 @@ export function ProfileView() {
     }
   }
 
-  // Lưu hoặc xóa khóa Gemini API
-  const handleSaveApiKey = async (clearKey = false) => {
-    const keyToSave = clearKey ? '' : geminiApiKey.trim()
+  const activeProvider = user?.ai_provider ?? 'gemini'
+  const activeProviderLabel = activeProvider === 'groq' ? 'Groq' : 'Gemini'
+  const hasApiKey = hasKeyForProvider(user, aiProvider)
+  const currentInputKey = aiProvider === 'groq' ? groqApiKey : geminiApiKey
+  const savedKey = aiProvider === 'groq' ? user?.groq_api_key : user?.gemini_api_key
+  const hasNewKey = Boolean(currentInputKey.trim() && currentInputKey.trim() !== savedKey)
+  const hasProviderChange = aiProvider !== activeProvider
 
+  const handleSaveAiSettings = async (clearKey = false) => {
+    if (!user) return
+    const payload: UpdateProfileRequest = clearKey ? {} : { ai_provider: aiProvider }
+    if (clearKey || hasNewKey) {
+      const key = clearKey ? '' : currentInputKey.trim()
+      if (aiProvider === 'groq') payload.groq_api_key = key
+      else payload.gemini_api_key = key
+    }
+
+    setIsSavingApiKey(true)
     try {
-      setIsSavingApiKey(true)
-      const updated = await authApi.updateProfile({
-        gemini_api_key: keyToSave,
-      })
-
-      if (updated) {
-        setUser({
-          ...user!,
-          ...updated,
-          gemini_api_key: keyToSave || null,
-          has_gemini_api_key: Boolean(keyToSave),
-        })
-      }
-
-      if (clearKey) {
-        setGeminiApiKey('')
-        toast.success('Đã xóa khóa Gemini API khỏi tài khoản của bạn.')
-      } else {
-        toast.success('Đã lưu Gemini API Key thành công! Bạn có thể sử dụng các tính năng AI ngay bây giờ.')
-      }
+      const updated = await authApi.updateProfile(payload)
+      setUser(updated)
+      toast.success(clearKey ? 'Đã xóa khóa API.' : 'Đã lưu cấu hình AI cho toàn bộ web.')
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Lưu API Key thất bại.')
+      toast.error(err.response?.data?.message || 'Không thể lưu cấu hình AI.')
     } finally {
       setIsSavingApiKey(false)
     }
@@ -205,8 +207,6 @@ export function ProfileView() {
       : user?.role === 'teacher'
       ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200'
       : 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200'
-
-  const hasApiKey = Boolean(user?.has_gemini_api_key || user?.gemini_api_key)
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
@@ -282,8 +282,8 @@ export function ProfileView() {
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-slate-500 dark:text-neutral-400">
-                  <span>Khóa Gemini AI:</span>
-                  {hasApiKey ? (
+                  <span>Khóa API {activeProviderLabel}</span>
+                  {hasKeyForProvider(user, activeProvider) ? (
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400">Đã cấu hình</span>
                   ) : (
                     <span className="font-semibold text-amber-600 dark:text-amber-400">Chưa cấu hình</span>
@@ -364,64 +364,83 @@ export function ProfileView() {
             </CardContent>
           </Card>
 
-          {/* 2. CẤU HÌNH GEMINI API KEY CHO TÍNH NĂNG AI */}
-          <Card className="border-purple-200 dark:border-purple-900/50 bg-gradient-to-b from-purple-50/40 via-white to-white dark:from-neutral-900 dark:via-neutral-900 dark:to-neutral-900 shadow-xs">
+          <Card id="ai-settings" className="scroll-mt-20 border-purple-200 dark:border-purple-900/50 bg-gradient-to-b from-purple-50/40 via-white to-white dark:from-neutral-900 dark:via-neutral-900 dark:to-neutral-900 shadow-xs">
             <CardHeader className="pb-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <CardTitle className="text-base font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-purple-600" />
-                  Cấu hình khóa Gemini API (Khóa cá nhân)
+                  Nhà cung cấp AI và API Key
                 </CardTitle>
-                <Badge
-                  className={`text-[10px] py-0 px-2 font-semibold ${
-                    hasApiKey
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300'
-                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300'
-                  }`}
-                >
-                  {hasApiKey ? '✓ Đã thiết lập API Key' : '⚠ Chưa có API Key'}
-                </Badge>
+                <Badge variant="outline">Mặc định trên web · {activeProviderLabel}</Badge>
               </div>
               <CardDescription className="text-xs text-slate-600 dark:text-neutral-400">
-                Gắn API Key của riêng bạn để sử dụng tính năng <strong>Quét đề tự động bằng AI</strong>, <strong>Cào câu hỏi trực tuyến</strong> và <strong>Trò chuyện với Gia sư AI (MathBot)</strong>.
+                Lựa chọn này áp dụng cho MathBot, vẽ hình 2D/3D, tạo câu hỏi và quét đề PDF trên tài khoản của bạn.
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-4">
-              {/* Banner hướng dẫn lấy API Key */}
-              <div className="p-3.5 bg-purple-100/60 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 rounded-xl space-y-2 text-xs">
-                <div className="font-bold text-purple-950 dark:text-purple-300 flex items-center justify-between">
-                  <span>Cách lấy Gemini API Key miễn phí từ Google:</span>
-                  <a
-                    href="https://aistudio.google.com/app/apikey"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-purple-700 dark:text-purple-400 hover:underline font-semibold"
-                  >
-                    Mở Google AI Studio <ExternalLink className="h-3 w-3" />
-                  </a>
+              <AiProviderSelector value={aiProvider} onChange={setAiProvider} disabled={isSavingApiKey} />
+
+              {/* Bước 2: Hướng dẫn & dán API Key theo mô hình đã chọn */}
+              {aiProvider === 'gemini' ? (
+                <div className="p-3.5 bg-purple-100/60 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 rounded-xl space-y-2 text-xs">
+                  <div className="font-bold text-purple-950 dark:text-purple-300 flex items-center justify-between">
+                    <span>Cách lấy Gemini API Key miễn phí từ Google:</span>
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-purple-700 dark:text-purple-400 hover:underline font-semibold"
+                    >
+                      Mở Google AI Studio <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <ol className="list-decimal list-inside text-purple-900/90 dark:text-purple-300/80 space-y-1 text-[11px]">
+                    <li>Truy cập liên kết <strong>Google AI Studio</strong> ở trên và đăng nhập tài khoản Google.</li>
+                    <li>Nhấn nút <strong>Create API key</strong> (Tạo khóa API mới).</li>
+                    <li>Sao chép khóa vào ô bên dưới và nhấn <strong>Lưu cấu hình AI</strong>.</li>
+                  </ol>
                 </div>
-                <ol className="list-decimal list-inside text-purple-900/90 dark:text-purple-300/80 space-y-1 text-[11px]">
-                  <li>Truy cập vào liên kết <strong>Google AI Studio</strong> ở trên (Đăng nhập tài khoản Google).</li>
-                  <li>Nhấn nút <strong>Create API key</strong> (Tạo khóa API mới).</li>
-                  <li>Sao chép chuỗi khóa (bắt đầu bằng <code>AIzaSy...</code>) và dán vào ô bên dưới rồi nhấn <strong>Lưu khóa API</strong>.</li>
-                </ol>
-              </div>
+              ) : (
+                <div className="p-3.5 bg-indigo-100/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/50 rounded-xl space-y-2 text-xs">
+                  <div className="font-bold text-indigo-950 dark:text-indigo-300 flex items-center justify-between">
+                    <span>Cách lấy Groq API Key:</span>
+                    <a
+                      href="https://console.groq.com/keys"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline font-semibold"
+                    >
+                      Mở Groq Console <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <ol className="list-decimal list-inside text-indigo-900/90 dark:text-indigo-300/80 space-y-1 text-[11px]">
+                    <li>Truy cập <strong>Groq Console</strong> ở trên và đăng nhập tài khoản.</li>
+                    <li>Vào mục <strong>API keys</strong> và nhấn <strong>Create new API key</strong>.</li>
+                    <li>Sao chép khóa vào ô bên dưới và nhấn <strong>Lưu cấu hình AI</strong>.</li>
+                  </ol>
+                </div>
+              )}
 
               <div className="space-y-1.5">
-                <Label htmlFor="gemini-api-key" className="text-xs font-semibold flex items-center justify-between">
-                  <span>Gemini API Key của bạn</span>
+                <Label htmlFor="ai-api-key" className="text-xs font-semibold flex items-center justify-between">
+                  <span>Dán {aiProvider === 'groq' ? 'Groq' : 'Gemini'} API Key của bạn</span>
                   {hasApiKey && (
-                    <span className="text-[11px] text-emerald-600 font-medium">Khóa đang hoạt động</span>
+                    <span className="text-[11px] text-emerald-600 font-medium">Đã lưu khóa</span>
                   )}
                 </Label>
                 <div className="relative">
                   <Input
-                    id="gemini-api-key"
+                    id="ai-api-key"
                     type={showApiKey ? 'text' : 'password'}
-                    value={geminiApiKey}
-                    onChange={(e) => setGeminiApiKey(e.target.value)}
-                    placeholder="AIzaSy..."
+                    value={currentInputKey}
+                    disabled={isSavingApiKey}
+                    onChange={(e) =>
+                      aiProvider === 'groq'
+                        ? setGroqApiKey(e.target.value)
+                        : setGeminiApiKey(e.target.value)
+                    }
+                    placeholder={aiProvider === 'groq' ? 'gsk_...' : 'Khóa API từ Google AI Studio'}
                     className="text-xs h-9 pr-10 font-mono"
                   />
                   <button
@@ -442,7 +461,7 @@ export function ProfileView() {
                     variant="outline"
                     size="sm"
                     disabled={isSavingApiKey}
-                    onClick={() => handleSaveApiKey(true)}
+                    onClick={() => handleSaveAiSettings(true)}
                     className="text-xs text-rose-600 hover:text-rose-700 border-rose-200 hover:bg-rose-50 gap-1"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Xóa khóa API
@@ -454,8 +473,8 @@ export function ProfileView() {
                 <Button
                   type="button"
                   size="sm"
-                  disabled={isSavingApiKey || !geminiApiKey.trim()}
-                  onClick={() => handleSaveApiKey(false)}
+                  disabled={isSavingApiKey || (!hasNewKey && !hasProviderChange)}
+                  onClick={() => handleSaveAiSettings(false)}
                   className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5 ml-auto"
                 >
                   {isSavingApiKey ? (
@@ -464,7 +483,7 @@ export function ProfileView() {
                     </>
                   ) : (
                     <>
-                      <Key className="h-3.5 w-3.5" /> Lưu khóa API Gemini
+                      <Key className="h-3.5 w-3.5" /> Lưu cấu hình AI
                     </>
                   )}
                 </Button>

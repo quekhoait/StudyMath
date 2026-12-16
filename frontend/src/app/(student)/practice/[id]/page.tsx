@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
+import { TrueFalseAnswerTable } from '@/components/math/TrueFalseAnswerTable'
 import { QuestionImagesGallery } from '@/components/math/QuestionImagesGallery'
 import {
   Clock,
@@ -41,6 +42,8 @@ import {
   Loader2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { getQuestionTypeLabel } from '@/lib/utils'
+import { getExamSectionHeading, getExamSectionType } from '@/lib/examSections'
 import { apiClient } from '@/lib/api/client'
 
 export default function PracticeExamPage({ params }: { params: Promise<{ id: string }> }) {
@@ -94,6 +97,8 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
               const correctOpt = q.options?.find((o: any) => o.is_correct)
               return {
                 id: q.id,
+                section_index: item.section_index ?? q.section_index,
+                section_title: item.section_title ?? q.section_title,
                 type: q.type || (q.options?.length > 0 ? 'single' : 'essay'),
                 content: q.content,
                 image_url: q.image_url || null,
@@ -137,6 +142,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
   }, [examId])
 
   // Giữ ref tới hàm nộp bài mới nhất để tránh stale closure trong bộ đếm giờ
+  const submittingRef = useRef(false)
   const autoSubmitRef = useRef<() => void>(() => {})
 
   // Timer countdown: Chỉ khởi tạo 1 interval duy nhất (không phụ thuộc `timeLeft` để tránh tạo lại timer mỗi giây)
@@ -317,15 +323,22 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
   const handleToggleSolution = async (qId: number) => {
     if (!showSolution[qId]) {
       const q = questions.find((item: any) => item.id === qId)
-      if (!loadedSolutions[qId] && (!q || !q.explanation)) {
+      if (!loadedSolutions[qId] && (!q?.explanation || q.type === 'short_answer' || q.type === 'true_false_group')) {
         try {
           setIsLoadingSolution((prev) => ({ ...prev, [qId]: true }))
           const res = await apiClient.get(`/questions/${qId}/solution`, {
             params: { exam_id: examId },
           })
-          const sol = res.data?.data?.solution
-          if (sol) {
-            setLoadedSolutions((prev) => ({ ...prev, [qId]: sol }))
+          const result = res.data?.data
+          if (result?.solution) {
+            setLoadedSolutions((prev) => ({ ...prev, [qId]: result.solution }))
+          }
+          if (result?.correct_answer && (q?.type === 'short_answer' || q?.type === 'true_false_group')) {
+            setQuestions((prev) => prev.map((item) => item.id === qId ? {
+              ...item,
+              correctAnswer: result.correct_answer,
+              options: result.options ?? item.options,
+            } : item))
           }
         } catch {
           // Ignored
@@ -338,8 +351,10 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
   }
 
   const doSubmit = async () => {
+    if (submittingRef.current || isSubmitted) return
+    submittingRef.current = true
     try {
-      const formattedAnswers: Record<string, string> = {}
+      const formattedAnswers: Record<string, string | Record<string, boolean>> = {}
       questions.forEach((q) => {
         const raw = answers[q.id]
         const img = essayImages[q.id]
@@ -354,6 +369,8 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
           } else if (raw) {
             formattedAnswers[String(q.id)] = typeof raw === 'string' ? raw : String(raw)
           }
+        } else if (q.type === 'true_false_group' && raw) {
+          formattedAnswers[String(q.id)] = raw
         } else if (raw !== undefined && raw !== null) {
           formattedAnswers[String(q.id)] = String(raw)
         }
@@ -380,7 +397,8 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
               if (rq) {
                 return {
                   ...q,
-                  correctAnswer: rq.correct_answer || q.correctAnswer,
+                  correctAnswer: rq.correct_answer ?? q.correctAnswer,
+                  options: q.type === 'true_false_group' && rq.correct_answer ? rq.options : q.options,
                   explanation: rq.solution || q.explanation,
                   isCorrect: rq.is_correct,
                   score: rq.score,
@@ -389,51 +407,32 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
               return q
             })
           )
-        } else {
-          fallbackScore()
         }
+        setIsSubmitted(true)
+        setSubmitDialogOpen(false)
+        toast.success('Đã nộp bài thành công!')
       } else {
-        fallbackScore()
+        toast.error('Máy chủ chưa xác nhận nộp bài. Vui lòng thử lại.')
       }
-    } catch {
-      fallbackScore()
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Không thể nộp bài. Vui lòng thử lại.')
     } finally {
-      setIsSubmitted(true)
-      setSubmitDialogOpen(false)
-      toast.success('Đã nộp bài thành công!')
+      submittingRef.current = false
     }
   }
 
-  const fallbackScore = () => {
-    let score = 0
-    let correctCount = 0
-
-    setQuestions((prev: any[]) =>
-      prev.map((q) => {
-        const userA = String(answers[q.id] || '').trim().toLowerCase()
-        const corrA = String(q.correctAnswer || '').trim().toLowerCase()
-        const isCorr = !!(userA && userA === corrA)
-        if (isCorr) {
-          score += 2
-          correctCount++
-        }
-        return {
-          ...q,
-          isCorrect: isCorr,
-        }
-      })
-    )
-
-    setResultData({
-      score: score,
-      totalScore: 10,
-      correctCount,
-      totalQuestions: questions.length,
-    })
+  const isQuestionAnswered = (question: any) => {
+    const answer = answers[question.id]
+    if (question.type === 'true_false_group') {
+      return question.options.every((option: any) => typeof answer?.[option.label] === 'boolean')
+    }
+    return answer !== undefined && String(answer).trim() !== ''
   }
 
   const currentQ: any = questions[currentIndex] || {}
-  const answeredCount = Object.keys(answers).length
+  const answeredCount = questions.filter(isQuestionAnswered).length
+  const solutionMode = examDetail?.show_solution_mode || 'after_submit'
+  const showObjectiveKey = solutionMode !== 'never' && (isSubmitted || showSolution[currentQ.id])
   const isPdfExam = Boolean(
     examDetail?.type === 'pdf' ||
     (examDetail?.pdf_url && (!examDetail?.questions || examDetail.questions.length === 0))
@@ -638,6 +637,11 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             {/* Left Column: Current Question */}
             <div className="lg:col-span-3 space-y-4">
+              {currentQ.section_index != null && (
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-neutral-100">
+                  {getExamSectionHeading(currentQ.section_index, getExamSectionType(currentQ), currentQ.section_title)}
+                </h2>
+              )}
               <Card className="border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm rounded-2xl transition-colors">
                 <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 dark:border-neutral-800 pb-4">
                   <div className="flex items-center gap-2">
@@ -645,12 +649,16 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                       Câu {currentIndex + 1} / {questions.length}
                     </Badge>
                     <Badge variant="outline" className="text-xs text-slate-500 dark:text-neutral-400 dark:border-neutral-700 uppercase">
-                      {currentQ.type === 'essay' ? 'Tự luận' : currentQ.type}
+                      {getQuestionTypeLabel(currentQ.type)}
                     </Badge>
-                    {isSubmitted && currentQ.type !== 'essay' && examDetail?.show_solution_mode !== 'never' && (
+                    {isSubmitted && typeof currentQ.isCorrect === 'boolean' && currentQ.type !== 'essay' && solutionMode !== 'never' && (
                       currentQ.isCorrect ? (
                         <Badge className="bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-[11px] gap-1 font-bold">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Đúng (+{currentQ.score ?? 1}đ)
+                        </Badge>
+                      ) : currentQ.score > 0 ? (
+                        <Badge variant="outline" className="border-amber-400 text-amber-800 dark:text-amber-300">
+                          Đúng một phần (+{currentQ.score}đ)
                         </Badge>
                       ) : (
                         <Badge className="bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-400 border-rose-300 dark:border-rose-500/30 text-[11px] gap-1 font-bold">
@@ -685,7 +693,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                           value={answers[currentQ.id] || ''}
                           onValueChange={(val) => handleSelectOption(currentQ.id, val)}
                           disabled={isSubmitted}
-                          className="space-y-3"
+                          className={currentQ.type === 'true_false' ? 'grid grid-cols-2 gap-2' : 'space-y-3'}
                         >
                           {currentQ.options?.map((opt: any) => {
                             const isSelected = answers[currentQ.id] === opt.label
@@ -719,7 +727,9 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                                 className={`flex items-center gap-3 p-3.5 rounded-xl border text-sm cursor-pointer transition-colors ${optClass}`}
                               >
                                 <RadioGroupItem value={opt.label} id={`opt-${opt.label}`} disabled={isSubmitted} />
-                                <span className="font-bold text-slate-700 dark:text-neutral-200 min-w-5">{opt.label}.</span>
+                                {currentQ.type !== 'true_false' && (
+                                  <span className="font-bold text-slate-700 dark:text-neutral-200 min-w-5">{opt.label}.</span>
+                                )}
                                 <div className="flex-1 space-y-1.5">
                                   {opt.content && <KaTeXRenderer content={opt.content} />}
                                   {opt.image_url && (
@@ -768,17 +778,45 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                       </div>
                     )}
 
+                    {currentQ.type === 'true_false_group' && (
+                      <TrueFalseAnswerTable
+                        questionId={currentQ.id}
+                        options={currentQ.options}
+                        answers={answers[currentQ.id]}
+                        disabled={isSubmitted}
+                        showKey={showObjectiveKey}
+                        onChange={(label, value) => setAnswers((prev) => ({
+                          ...prev,
+                          [currentQ.id]: { ...prev[currentQ.id], [label]: value },
+                        }))}
+                      />
+                    )}
+
                     {/* Fill in the blank */}
-                    {currentQ.type === 'fill' && (
+                    {(currentQ.type === 'fill' || currentQ.type === 'short_answer') && (
                       <div className="space-y-2">
-                        <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Điền câu trả lời của bạn:</label>
+                        <label htmlFor={`short-answer-${currentQ.id}`} className="text-xs font-semibold text-slate-700 dark:text-neutral-300">Câu trả lời của bạn</label>
                         <Input
-                          placeholder="Nhập kết quả (ví dụ: 24)..."
+                          id={`short-answer-${currentQ.id}`}
+                          placeholder="Nhập câu trả lời"
                           value={answers[currentQ.id] || ''}
                           onChange={(e) => handleSelectOption(currentQ.id, e.target.value)}
                           disabled={isSubmitted}
-                          className="max-w-md bg-white dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-100"
+                          className={currentQ.type === 'short_answer'
+                            ? 'max-w-xl rounded-none border-0 border-b border-dotted border-slate-500 bg-transparent shadow-none'
+                            : 'max-w-md bg-white dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-100'}
                         />
+                      </div>
+                    )}
+
+                    {(currentQ.type === 'short_answer' || currentQ.type === 'true_false_group') && solutionMode === 'during' && !isSubmitted && (
+                      <Button type="button" variant="outline" className="mt-3" onClick={() => handleToggleSolution(currentQ.id)}>
+                        {showSolution[currentQ.id] ? 'Ẩn đáp án' : 'Xem đáp án'}
+                      </Button>
+                    )}
+                    {currentQ.type === 'short_answer' && showObjectiveKey && currentQ.correctAnswer && (
+                      <div className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                        Đáp án: <KaTeXRenderer content={currentQ.correctAnswer} />
                       </div>
                     )}
 
@@ -1025,7 +1063,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                 <CardContent className="pt-4">
                   <div className="grid grid-cols-5 gap-2">
                     {questions.map((q: any, idx: number) => {
-                      const isAnswered = answers[q.id] !== undefined && answers[q.id] !== ''
+                      const isAnswered = isQuestionAnswered(q)
                       const isCurrent = idx === currentIndex
                       const isCorrect = q.isCorrect
                       const isNeverMode = examDetail?.show_solution_mode === 'never'

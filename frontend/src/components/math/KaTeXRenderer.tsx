@@ -39,13 +39,13 @@ export const KaTeXRenderer = memo(function KaTeXRenderer({
       if (!containerRef.current) return
 
       try {
-        const katexLib = await getKatex()
-        if (cancelled || !containerRef.current) return
-
         const html = parseAndRenderMath(content)
         containerRef.current.innerHTML = html
 
         const mathElements = containerRef.current.querySelectorAll('.math-inline, .math-block')
+        if (!mathElements.length) return
+        const katexLib = await getKatex()
+        if (cancelled || !containerRef.current) return
         mathElements.forEach((el) => {
           const latex = el.getAttribute('data-latex') || ''
           const isBlock = el.classList.contains('math-block')
@@ -88,6 +88,7 @@ export const KaTeXRenderer = memo(function KaTeXRenderer({
  */
 function parseAndRenderMath(text: string): string {
   if (!text) return ''
+  if (!text.includes('$')) return escapeHtml(text).replace(/\n/g, '<br/>')
 
   let result = ''
   let i = 0
@@ -115,16 +116,10 @@ function parseAndRenderMath(text: string): string {
       }
     }
 
-    // Xử lý xuống dòng
-    if (text[i] === '\n') {
-      result += '<br/>'
-      i++
-      continue
-    }
-
-    // Text thường
-    result += escapeHtml(text[i])
-    i++
+    const nextDelimiter = text.indexOf('$', i + 1)
+    const end = nextDelimiter === -1 ? text.length : nextDelimiter
+    result += escapeHtml(text.slice(i, end)).replace(/\n/g, '<br/>')
+    i = end
   }
 
   return result

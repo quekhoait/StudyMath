@@ -1,3 +1,6 @@
+import { ObjectiveAnswerEditor, TrueFalseStatementEditor, type AutoGradedQuestionType } from '@/components/admin/exams/ObjectiveAnswerEditor'
+import { getQuestionTypeLabel } from '@/lib/utils'
+import { useFocusAddedField } from '@/hooks/useFocusAddedField'
 import React from 'react'
 import {
   Dialog,
@@ -90,11 +93,12 @@ interface AssignHomeworkDialogProps {
   handleSelectPdfAndScanInModal: (e: React.ChangeEvent<HTMLInputElement>) => void
 
   newMcqQuestions: any[]
-  handleAddMcqQuestionInModal: () => void
+  handleAddMcqQuestionInModal: (type: AutoGradedQuestionType) => void
   handleRemoveMcqQuestionInModal: (idx: number) => void
   handleUpdateMcqFieldInModal: (qIdx: number, field: string, val: any) => void
   handleUpdateMcqOptionInModal: (qIdx: number, optIdx: number, val: string) => void
   handleSetCorrectMcqOptionInModal: (qIdx: number, optIdx: number) => void
+  handleSetStatementAnswerInModal: (qIdx: number, optIdx: number, value: boolean) => void
 
   newEssayQuestions: any[]
   handleAddEssayQuestionInModal: () => void
@@ -165,6 +169,7 @@ export function AssignHomeworkDialog({
   handleUpdateMcqFieldInModal,
   handleUpdateMcqOptionInModal,
   handleSetCorrectMcqOptionInModal,
+  handleSetStatementAnswerInModal,
   newEssayQuestions,
   handleAddEssayQuestionInModal,
   handleRemoveEssayQuestionInModal,
@@ -183,10 +188,13 @@ export function AssignHomeworkDialog({
   handleSelectAllStudents,
   handleDeselectAllStudents,
 }: AssignHomeworkDialogProps) {
+  const mcqFocus = useFocusAddedField<HTMLTextAreaElement>(newMcqQuestions.length)
+  const essayFocus = useFocusAddedField<HTMLTextAreaElement>(newEssayQuestions.length)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
+        className="sm:max-w-[min(92vw,56rem)] max-h-[94dvh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
       >
@@ -415,7 +423,7 @@ export function AssignHomeworkDialog({
                       </div>
                       <div>
                         <p className="text-xs font-bold text-purple-950 dark:text-purple-200">
-                          ✨ Soạn đề tự động bằng Gemini AI (PDF):
+                          ✨ Soạn đề tự động bằng AI (PDF):
                         </p>
                         <p className="text-[10px] text-purple-700 dark:text-purple-400">
                           Tải PDF lên, AI tự trích xuất cả Trắc nghiệm & Tự luận
@@ -560,26 +568,36 @@ export function AssignHomeworkDialog({
                       {/* 1. FORM NHẬP ĐỀ TRẮC NGHIỆM TRỰC TIẾP TỪNG CÂU */}
                       {mcqInputMode === 'manual' && (
                         <div className="space-y-3 pt-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-indigo-950 flex items-center gap-1">
-                              <ListChecks className="h-4 w-4 text-indigo-600" />
-                              Danh sách câu hỏi trắc nghiệm ({newMcqQuestions.length} câu):
-                            </span>
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={handleAddMcqQuestionInModal}
-                              className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-7 px-2.5 gap-1"
-                            >
-                              <Plus className="h-3 w-3" /> Thêm câu hỏi
-                            </Button>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold">Câu hỏi chấm tự động ({newMcqQuestions.length})</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {([
+                                ['single', 'Trắc nghiệm'],
+                                ['true_false', 'Đúng/Sai từng câu'],
+                                ['true_false_group', 'Đúng/Sai (4 nhận định)'],
+                                ['short_answer', 'Trả lời ngắn'],
+                              ] as const).map(([type, label]) => (
+                                <Button
+                                  key={type}
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    mcqFocus.focusOnAdd()
+                                    handleAddMcqQuestionInModal(type)
+                                  }}
+                                >
+                                  <Plus className="h-3.5 w-3.5" /> {label}
+                                </Button>
+                              ))}
+                            </div>
                           </div>
 
-                          <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
+                          <div className="space-y-3">
                             {newMcqQuestions.map((q, qIdx) => (
                               <div
                                 key={qIdx}
-                                className="p-3 border rounded-xl bg-white shadow-xs space-y-2.5 text-xs"
+                                className="question-editor-card p-3 border rounded-xl bg-white shadow-xs space-y-2.5 text-xs"
                               >
                                 <div className="flex items-center justify-between">
                                   <div className="flex items-center gap-2">
@@ -588,7 +606,7 @@ export function AssignHomeworkDialog({
                                       variant="outline"
                                       className="text-[10px] text-indigo-600 border-indigo-200"
                                     >
-                                      Trắc nghiệm 4 lựa chọn
+                                      {getQuestionTypeLabel(q.type || 'single')}
                                     </Badge>
                                   </div>
 
@@ -618,9 +636,18 @@ export function AssignHomeworkDialog({
                                   </div>
                                 </div>
 
-                                <div className="space-y-1">
+                                {q.type === 'true_false' ? (
+                                  <TrueFalseStatementEditor
+                                    inputRef={qIdx === newMcqQuestions.length - 1 ? mcqFocus.fieldRef : undefined}
+                                    content={q.content}
+                                    options={q.options}
+                                    onChange={(value) => handleUpdateMcqFieldInModal(qIdx, 'content', value)}
+                                    onSelect={(index) => handleSetCorrectMcqOptionInModal(qIdx, index)}
+                                  />
+                                ) : (
                                   <MathTextarea
-                                    label="Nội dung đề bài *"
+                                    ref={qIdx === newMcqQuestions.length - 1 ? mcqFocus.fieldRef : undefined}
+                                    label={q.type === 'true_false_group' ? 'Đề dẫn chung *' : 'Nội dung đề bài *'}
                                     rows={2}
                                     value={q.content}
                                     onChange={(e) =>
@@ -629,52 +656,61 @@ export function AssignHomeworkDialog({
                                     className="text-xs"
                                     placeholder="Ví dụ: Cho tam giác ABC vuông tại A có AB = 3cm, AC = 4cm (nhấn vào đây để mở Bàn phím Toán)..."
                                   />
-                                </div>
+                                )}
 
-                                <div className="space-y-1.5 pt-1">
-                                  <label className="text-[11px] font-semibold text-slate-700 block">
-                                    Các phương án trả lời (Tick vào nút tròn để chọn Đáp án đúng):
-                                  </label>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {q.options?.map((opt: any, optIdx: number) => (
-                                      <div
-                                        key={optIdx}
-                                        onClick={() => handleSetCorrectMcqOptionInModal(qIdx, optIdx)}
-                                        className={`p-2 rounded-lg border text-xs flex items-center gap-2 cursor-pointer transition-all ${
-                                          opt.is_correct
-                                            ? 'border-emerald-500 dark:border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/40 ring-1 ring-emerald-400 dark:ring-emerald-500'
-                                            : 'border-slate-200 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-950/60 hover:border-slate-300 dark:hover:border-neutral-700'
-                                        }`}
-                                      >
-                                        <button
-                                          type="button"
-                                          className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 transition-all ${
+                                {q.type === 'true_false_group' || q.type === 'short_answer' ? (
+                                  <ObjectiveAnswerEditor
+                                    type={q.type}
+                                    options={q.options}
+                                    onChangeText={(index, value) => handleUpdateMcqOptionInModal(qIdx, index, value)}
+                                    onSetTruth={(index, value) => handleSetStatementAnswerInModal(qIdx, index, value)}
+                                  />
+                                ) : q.type !== 'true_false' && (
+                                  <div className="space-y-1.5 pt-1">
+                                    <label className="text-[11px] font-semibold text-slate-700 block">
+                                      Các phương án trả lời (Tick vào nút tròn để chọn Đáp án đúng):
+                                    </label>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      {q.options?.map((opt: any, optIdx: number) => (
+                                        <div
+                                          key={optIdx}
+                                          onClick={() => handleSetCorrectMcqOptionInModal(qIdx, optIdx)}
+                                          className={`p-2 rounded-lg border text-xs flex items-center gap-2 cursor-pointer transition-all ${
                                             opt.is_correct
-                                              ? 'bg-emerald-600 text-white'
-                                              : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400'
+                                              ? 'border-emerald-500 dark:border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/40 ring-1 ring-emerald-400 dark:ring-emerald-500'
+                                              : 'border-slate-200 dark:border-neutral-800 bg-slate-50/50 dark:bg-neutral-950/60 hover:border-slate-300 dark:hover:border-neutral-700'
                                           }`}
                                         >
-                                          {opt.label}
-                                        </button>
-                                        <div className="flex-1" onClick={(e) => e.stopPropagation()}>
-                                          <MathInput
-                                            value={opt.content}
-                                            onChange={(e) =>
-                                              handleUpdateMcqOptionInModal(qIdx, optIdx, e.target.value)
-                                            }
-                                            placeholder={`Phương án ${opt.label}...`}
-                                            className="h-7 text-xs bg-white"
-                                          />
+                                          <button
+                                            type="button"
+                                            className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 transition-all ${
+                                              opt.is_correct
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400'
+                                            }`}
+                                          >
+                                            {opt.label}
+                                          </button>
+                                          <div className="flex-1" onClick={(e) => e.stopPropagation()}>
+                                            <MathInput
+                                              value={opt.content}
+                                              onChange={(e) =>
+                                                handleUpdateMcqOptionInModal(qIdx, optIdx, e.target.value)
+                                              }
+                                              placeholder={`Phương án ${opt.label}...`}
+                                              className="h-7 text-xs bg-white"
+                                            />
+                                          </div>
+                                          {opt.is_correct && (
+                                            <span className="text-[10px] text-emerald-700 font-bold shrink-0">
+                                              ✓ Đúng
+                                            </span>
+                                          )}
                                         </div>
-                                        {opt.is_correct && (
-                                          <span className="text-[10px] text-emerald-700 font-bold shrink-0">
-                                            ✓ Đúng
-                                          </span>
-                                        )}
-                                      </div>
-                                    ))}
+                                      ))}
+                                    </div>
                                   </div>
-                                </div>
+                                )}
 
                                 <div className="space-y-1 pt-1">
                                   <label className="text-[11px] font-semibold text-slate-600">
@@ -765,7 +801,10 @@ export function AssignHomeworkDialog({
                         <Button
                           type="button"
                           size="sm"
-                          onClick={handleAddEssayQuestionInModal}
+                          onClick={() => {
+                            essayFocus.focusOnAdd()
+                            handleAddEssayQuestionInModal()
+                          }}
                           className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-7 px-2.5 gap-1"
                         >
                           <Plus className="h-3 w-3" /> Thêm câu tự luận
@@ -801,7 +840,7 @@ export function AssignHomeworkDialog({
                         {newEssayQuestions.map((eq, idx) => (
                           <div
                             key={idx}
-                            className="p-3 border rounded-xl bg-white space-y-2.5 text-xs shadow-xs"
+                            className="question-editor-card p-3 border rounded-xl bg-white space-y-2.5 text-xs shadow-xs"
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-bold text-slate-800 text-xs">
@@ -833,6 +872,7 @@ export function AssignHomeworkDialog({
 
                             <div className="space-y-1">
                               <MathTextarea
+                                ref={idx === newEssayQuestions.length - 1 ? essayFocus.fieldRef : undefined}
                                 label="Đề bài câu hỏi tự luận *"
                                 rows={2}
                                 value={eq.content}

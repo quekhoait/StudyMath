@@ -173,7 +173,9 @@ export function getQuestionTypeLabel(type: string): string {
   const labels: Record<string, string> = {
     single: "Một đáp án",
     multiple: "Nhiều đáp án",
-    true_false: "Đúng/Sai",
+    true_false: "Đúng/Sai từng câu",
+    true_false_group: "Đúng/Sai (4 nhận định)",
+    short_answer: "Trả lời ngắn",
     fill: "Điền vào chỗ trống",
     essay: "Tự luận",
   }

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   Box,
   Sparkles,
@@ -21,6 +22,7 @@ import {
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
 import { useAuthStore } from '@/stores/authStore'
+import { hasKeyForProvider } from '@/components/ai/AiProviderSelector'
 import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -304,8 +306,11 @@ function projectTo2D(p: Vec3, cx: number, cy: number, scale: number) {
 }
 
 export function Spatial3DStudio() {
+  const router = useRouter()
   const user = useAuthStore((s) => s.user)
-  const hasGeminiKey = Boolean(user?.has_gemini_api_key)
+  const provider = user?.ai_provider ?? 'gemini'
+
+  const hasApiKey = hasKeyForProvider(user, provider)
 
   const [scene, setScene] = useState<Scene3DData>(PRESET_SCENES.pyramid_regular)
   const [activePreset, setActivePreset] = useState<string>('pyramid_regular')
@@ -674,6 +679,19 @@ export function Spatial3DStudio() {
     return () => window.removeEventListener('resize', onResize)
   }, [renderCanvas])
 
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      setZoom((prev) => Math.max(0.55, Math.min(2.1, prev - event.deltaY * 0.001)))
+    }
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false })
+    return () => canvas.removeEventListener('wheel', handleWheel)
+  }, [])
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     setAutoRotate(false)
@@ -698,15 +716,10 @@ export function Spatial3DStudio() {
     dragRef.current.active = false
   }
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
-    setZoom((prev) => Math.max(0.55, Math.min(2.1, prev - e.deltaY * 0.001)))
-  }
-
   const handleGenerateAI = async (e?: React.FormEvent, customPrompt?: string) => {
     if (e) e.preventDefault()
-    if (!hasGeminiKey) {
-      toast.warning('Vui lòng cấu hình Gemini API Key trong Hồ sơ để dùng tính năng AI tạo hình 3D.')
+    if (!hasApiKey) {
+      toast.warning('Vui lòng cấu hình API Key trong Hồ sơ để dùng tính năng AI tạo hình 3D.')
       return
     }
     const targetPrompt = (customPrompt ?? prompt).trim()
@@ -718,7 +731,9 @@ export function Spatial3DStudio() {
 
     setIsGenerating(true)
     try {
-      const res = await apiClient.post('/ai/generate-3d-scene', { description: targetPrompt })
+      const res = await apiClient.post('/ai/generate-3d-scene', {
+        description: targetPrompt,
+      }, { timeout: 70000 })
       const data = res.data?.data as Scene3DData | undefined
       if (data && (data.vertices?.length > 0 || data.curvedSurfaces?.length > 0)) {
         setScene(data)
@@ -729,7 +744,15 @@ export function Spatial3DStudio() {
         toast.error('AI chưa trả về dữ liệu tọa độ 3D hợp lệ, vui lòng mô tả chi tiết hơn.')
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể dựng mô hình 3D bằng AI.')
+      const message = err.response?.data?.message || 'Không thể dựng mô hình 3D bằng AI.'
+      if ([402, 422, 503].includes(err.response?.status)) {
+        const profile = user?.role === 'admin' || user?.role === 'teacher' ? '/admin/profile' : '/profile'
+        toast.error(message, {
+          action: { label: 'Mở cấu hình AI', onClick: () => router.push(`${profile}#ai-settings`) },
+        })
+      } else {
+        toast.error(message)
+      }
     } finally {
       setIsGenerating(false)
     }
@@ -762,12 +785,15 @@ export function Spatial3DStudio() {
           </p>
         </div>
 
-        {!hasGeminiKey && (
-          <Badge className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-3 py-1.5 text-xs gap-1.5 self-start">
-            <KeyRound className="h-3.5 w-3.5" />
-            Chưa có Gemini API Key (chỉ xem được mẫu có sẵn)
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <Badge variant="outline">{provider === 'groq' ? 'Groq' : 'Gemini'}</Badge>
+          {!hasApiKey && (
+            <Badge className="bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-3 py-1.5 text-xs gap-1.5">
+              <KeyRound className="h-3.5 w-3.5" />
+              Chưa có API Key {provider === 'groq' ? 'Groq' : 'Gemini'}
+            </Badge>
+          )}
+        </div>
       </div>
 
       {/* Thanh nhập mô tả cho AI dựng hình */}
@@ -779,18 +805,18 @@ export function Spatial3DStudio() {
           <input
             type="text"
             value={prompt}
-            disabled={!hasGeminiKey || isGenerating}
+            disabled={!hasApiKey || isGenerating}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
-              hasGeminiKey
+              hasApiKey
                 ? 'Nhập mô tả hình không gian (vd: Hình chóp S.ABCD có SA vuông góc với đáy, M là trung điểm SC...)'
-                : 'Vui lòng cấu hình Gemini API Key trong Hồ sơ để dùng AI tạo hình 3D...'
+                : 'Vui lòng cấu hình API Key trong Hồ sơ để dùng AI tạo hình 3D...'
             }
             className="flex-1 h-10 px-3.5 rounded-xl border border-slate-200 dark:border-neutral-700 bg-slate-50/70 dark:bg-neutral-950 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
           <Button
             type="submit"
-            disabled={!hasGeminiKey || isGenerating}
+            disabled={!hasApiKey || isGenerating}
             className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white font-semibold text-xs sm:text-sm gap-2 shrink-0"
           >
             {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -807,7 +833,7 @@ export function Spatial3DStudio() {
             <button
               key={qp}
               type="button"
-              disabled={!hasGeminiKey || isGenerating}
+              disabled={!hasApiKey || isGenerating}
               onClick={() => handleGenerateAI(undefined, qp)}
               className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-indigo-50 dark:hover:bg-orange-500/15 text-slate-700 dark:text-neutral-300 hover:text-indigo-700 dark:hover:text-orange-300 border border-slate-200 dark:border-neutral-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
@@ -941,7 +967,6 @@ export function Spatial3DStudio() {
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              onWheel={handleWheel}
               className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
             />
 
