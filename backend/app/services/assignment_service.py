@@ -9,6 +9,7 @@ from app.models.exam_model import Exam, ExamQuestion
 from app.models.question_model import Question
 from app.models.user_model import User, SchoolClass, class_students
 from app.repositories import assignment_repo, user_repo
+from app.services.question_answers import OBJECTIVE_TYPES, answer_key, display_answer, grade_answer, objective_exam_score
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
@@ -475,8 +476,8 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
     # Nếu bài tập có đề thi trắc nghiệm và học sinh gửi câu trả lời
     answers_map = data.get('answers')
     if answers_map and assignment.exam and assignment.exam.questions:
-        total_questions = len(assignment.exam.questions)
         correct_count = 0
+        earned_points = 0.0
         existing_ans_map = {
             sa.question_id: sa
             for sa in SubmissionAnswer.query.filter_by(submission_id=sub.id).all()
@@ -485,14 +486,11 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
             q = eq.question
             if not q:
                 continue
-            user_ans = str(answers_map.get(str(q.id)) or answers_map.get(q.id) or '').strip()
-
-            is_correct = False
-            correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
-
-            if correct_opt and user_ans.upper() == correct_opt.upper():
-                is_correct = True
-                correct_count += 1
+            answer = answers_map.get(str(q.id), answers_map.get(q.id))
+            user_ans, is_correct, fraction = grade_answer(q, answer)
+            correct_count += int(is_correct)
+            question_score = eq.score * fraction
+            earned_points += question_score
 
             ans_record = existing_ans_map.get(q.id)
             if not ans_record:
@@ -501,16 +499,15 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
                     question_id=q.id,
                     answer=user_ans,
                     is_correct=is_correct,
-                    score=eq.score if is_correct else 0.0
+                    score=question_score
                 )
                 db.session.add(ans_record)
             else:
                 ans_record.answer = user_ans
                 ans_record.is_correct = is_correct
-                ans_record.score = eq.score if is_correct else 0.0
+                ans_record.score = question_score
 
-        score = round((correct_count / total_questions) * assignment.exam.total_score, 2) if total_questions > 0 else 0.0
-        sub.score = score
+        sub.score = objective_exam_score(assignment.exam, correct_count, earned_points)
         sub.status = 'submitted'
 
     db.session.commit()
@@ -691,13 +688,12 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 continue
             sa = sub_answers.get(q.id)
 
-            correct_opt = next((opt for opt in q.options if opt.is_correct), None)
-            student_answer = sa.answer if sa else None
+            student_answer = display_answer(q, sa.answer) if sa else None
             is_correct = sa.is_correct if sa else False
             score = sa.score if sa else 0.0
 
             options_data = []
-            for opt in q.options:
+            for opt in q.options if q.type != 'short_answer' else []:
                 options_data.append({
                     'id': opt.id,
                     'label': opt.label,
@@ -715,7 +711,7 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 'solution': q.solution,
                 'solution_image_url': getattr(q, 'solution_image_url', None),
                 'options': options_data,
-                'correct_answer': correct_opt.label if correct_opt else None,
+                'correct_answer': answer_key(q),
                 'student_answer': student_answer,
                 'is_correct': is_correct,
                 'score': score,
@@ -725,9 +721,8 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
     elif sub.answers:
         for idx, sa in enumerate(sub.answers, start=1):
             q = sa.question
-            correct_opt = next((opt for opt in q.options if opt.is_correct), None) if q and q.options else None
             options_data = []
-            if q and q.options:
+            if q and q.options and q.type != 'short_answer':
                 for opt in q.options:
                     options_data.append({
                         'id': opt.id,
@@ -746,8 +741,8 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
                 'solution': q.solution if q else None,
                 'solution_image_url': getattr(q, 'solution_image_url', None) if q else None,
                 'options': options_data,
-                'correct_answer': correct_opt.label if correct_opt else None,
-                'student_answer': sa.answer,
+                'correct_answer': answer_key(q) if q else None,
+                'student_answer': display_answer(q, sa.answer) if q else sa.answer,
                 'is_correct': sa.is_correct,
                 'score': sa.score,
                 'max_score': sa.score or 1.0,
@@ -765,7 +760,10 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
             qr['solution_image_url'] = None
             qr['score'] = None
             for opt in qr.get('options', []):
-                opt['is_correct'] = False
+                if qr['type'] in OBJECTIVE_TYPES:
+                    opt.pop('is_correct', None)
+                else:
+                    opt['is_correct'] = False
     elif hide_solution_never:
         # Chế độ "Không hiển thị đáp án" (never): chỉ cho biết điểm tổng, tuyệt đối ẩn đáp án đúng & lời giải
         for qr in questions_review:
@@ -773,7 +771,10 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
             qr['solution'] = None
             qr['solution_image_url'] = None
             for opt in qr.get('options', []):
-                opt['is_correct'] = False
+                if qr['type'] in OBJECTIVE_TYPES:
+                    opt.pop('is_correct', None)
+                else:
+                    opt['is_correct'] = False
 
     total_mcq = len(questions_review)
     correct_mcq = sum(1 for q in questions_review if q.get('is_correct') is True)

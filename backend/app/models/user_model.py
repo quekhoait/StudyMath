@@ -25,6 +25,8 @@ class User(BaseModel):
     is_active = db.Column(db.Boolean, default=True, index=True)
     email_verified = db.Column(db.Boolean, default=False)
     gemini_api_key = db.Column(db.String(255), nullable=True)
+    ai_provider = db.Column(db.String(50), default='gemini')  # 'gemini', 'groq'
+    groq_api_key = db.Column(db.String(255), nullable=True)
 
     # Hệ thống giữ chuỗi học tập (Streak)
     current_streak = db.Column(db.Integer, default=0)
@@ -46,7 +48,17 @@ class User(BaseModel):
             return False
         return check_password_hash(self.password_hash, password)
 
+    @property
+    def selected_ai_provider(self):
+        # Keep the provider slot selected by existing users. Groq needs its own key.
+        return 'groq' if self.ai_provider in ('groq', 'deepseek') else 'gemini'
+
     def to_dict(self, include_sensitive: bool = False):
+        provider_name = self.selected_ai_provider
+        has_gemini = bool(self.gemini_api_key and self.gemini_api_key.strip())
+        has_groq = bool(self.groq_api_key and self.groq_api_key.strip())
+        has_active_ai_key = has_groq if provider_name == 'groq' else has_gemini
+
         data = {
             'id': self.id,
             'name': self.name,
@@ -56,7 +68,10 @@ class User(BaseModel):
             'provider': self.provider,
             'is_active': self.is_active,
             'email_verified': self.email_verified,
-            'has_gemini_api_key': bool(self.gemini_api_key and self.gemini_api_key.strip()),
+            'ai_provider': provider_name,
+            'has_ai_api_key': has_active_ai_key,
+            'has_gemini_api_key': has_gemini,
+            'has_groq_api_key': has_groq,
             'current_streak': self.current_streak or 0,
             'longest_streak': self.longest_streak or 0,
             'streak_freezes': self.streak_freezes or 0,
@@ -66,6 +81,7 @@ class User(BaseModel):
         }
         if include_sensitive:
             data['gemini_api_key'] = self.gemini_api_key
+            data['groq_api_key'] = self.groq_api_key
             data['google_id'] = self.google_id
         return data
 

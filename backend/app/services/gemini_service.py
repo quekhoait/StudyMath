@@ -1,56 +1,151 @@
+import base64
+import binascii
 import json
 import re
-import time
+from io import BytesIO
+from threading import Lock
 import requests
 from flask import current_app
+from app.services.question_answers import OBJECTIVE_TYPES, validate_question_options
+from app.utils.exception import AppException
 
 try:
     import json_repair
 except ImportError:
     json_repair = None
 
+PDF_RENDER_LOCK = Lock()
+PDF_SECTION_TYPES = ('single', 'true_false_group', 'short_answer', 'essay')
+
+
+class AIProviderError(AppException):
+    def __init__(self, provider: str, upstream_status: int):
+        if upstream_status in (401, 403):
+            message = f'{provider} từ chối API Key hoặc quyền truy cập. Hãy kiểm tra khóa trong Hồ sơ.'
+            status = 422
+        elif upstream_status == 402:
+            message = f'Tài khoản {provider} không đủ số dư. Hãy kiểm tra tài khoản hoặc đổi nhà cung cấp trong Hồ sơ.'
+            status = 402
+        elif upstream_status == 429:
+            message = f'{provider} đang giới hạn số yêu cầu. Vui lòng thử lại sau.'
+            status = 429
+        elif upstream_status in (408, 504):
+            message = f'{provider} phản hồi quá chậm. Vui lòng thử lại.'
+            status = 504
+        elif upstream_status == 503:
+            message = f'Không thể kết nối tới {provider} hoặc dịch vụ đang bận. Hãy kiểm tra mạng/DNS hoặc đổi nhà cung cấp trong Hồ sơ.'
+            status = 503
+        else:
+            message = f'Không nhận được phản hồi hợp lệ từ {provider}. Vui lòng thử lại.'
+            status = 502
+        super().__init__(message, status_code=status)
+
+
 class GeminiService:
-    def __init__(self, api_key=None):
-        self.api_key = api_key or current_app.config.get('GEMINI_API_KEY')
-        # Model chính thức hỗ trợ multimodal & generateContent trên v1beta
-        self.model = "gemini-2.5-flash"
-        self.models_to_try = ["gemini-2.5-flash", "gemini-3.8-flash"]
-        self.base_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+    def __init__(self, api_key=None, provider: str = 'gemini'):
+        self.provider = provider if provider in ('gemini', 'groq') else 'gemini'
+        self.api_key = api_key
+        if self.provider == 'gemini' and not self.api_key:
+            self.api_key = current_app.config.get('GEMINI_API_KEY')
+
+    def _request_provider(self, label: str, url: str, headers: dict, payload: dict, timeout: int | tuple[int, int]):
+        try:
+            return requests.post(url, headers=headers, json=payload, timeout=timeout)
+        except requests.Timeout:
+            raise AIProviderError(label, 504) from None
+        except requests.ConnectionError:
+            raise AIProviderError(label, 503) from None
+        except requests.RequestException:
+            raise AIProviderError(label, 502) from None
+
+    def _response_data(self, label: str, response) -> dict:
+        if not response.ok:
+            raise AIProviderError(label, response.status_code)
+        try:
+            result = response.json()
+        except ValueError:
+            raise AIProviderError(label, 502) from None
+        if not isinstance(result, dict) or result.get("error"):
+            raise AIProviderError(label, 502)
+        return result
+
+    def _call_groq(self, prompt: str | list, temperature: float = 0.4, max_tokens: int = 4096) -> str:
+        vision = isinstance(prompt, list)
+        payload = {
+            "model": "qwen/qwen3.8-27b" if vision else "openai/gpt-oss-120b",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": temperature,
+            "max_completion_tokens": max_tokens,
+        }
+        if not vision:
+            payload["reasoning_effort"] = "low"
+        response = self._request_provider(
+            "Groq",
+            "https://api.groq.com/openai/v1/chat/completions",
+            {"Authorization": f"Bearer {self.api_key}"},
+            payload,
+            timeout=60,
+        )
+        result = self._response_data("Groq", response)
+        choices = result.get("choices") or []
+        choice = choices[0] if choices else {}
+        content = choice.get("message", {}).get("content")
+        if not isinstance(content, str) or not content.strip() or choice.get("finish_reason") == "length":
+            raise AIProviderError("Groq", 502)
+        return content.strip()
+
+    def _call_gemini(
+        self, payload: dict, timeout: int | tuple[int, int], *, retry_on_timeout: bool = False
+    ) -> str:
+        headers = {"x-goog-api-key": self.api_key}
+        models = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+        fallback_statuses = {404, 429, 503}
+        if retry_on_timeout:
+            fallback_statuses.update((408, 500, 502, 504))
+        timed_out = False
+        for index, model in enumerate(models):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            has_fallback = index < len(models) - 1
+            try:
+                response = self._request_provider("Gemini", url, headers, payload, timeout)
+            except AIProviderError as error:
+                if not (retry_on_timeout and has_fallback and error.status_code == 504):
+                    raise
+                timed_out = True
+                continue
+            if not (has_fallback and response.status_code in fallback_statuses):
+                break
+            timed_out = response.status_code in (408, 504)
+
+        if timed_out and response.status_code == 404:
+            raise AIProviderError("Gemini", 504)
+        result = self._response_data("Gemini", response)
+        candidates = result.get("candidates") or []
+        parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+        content = "".join(part.get("text") or "" for part in parts if not part.get("thought")).strip()
+        if not content:
+            raise AIProviderError("Gemini", 502)
+        return content
+
+    def _call_text_model(self, prompt: str, temperature: float = 0.4, max_tokens: int = 4096) -> str:
+        if not self.api_key:
+            raise AppException("Chưa cấu hình API Key cho mô hình AI đang chọn.", status_code=400)
+
+        if self.provider == 'groq':
+            return self._call_groq(prompt, temperature=temperature, max_tokens=max_tokens)
+
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": temperature,
+                "topP": 0.95,
+                "maxOutputTokens": max_tokens,
+            },
+        }
+        return self._call_gemini(payload, timeout=35)
 
     def generate_text(self, prompt: str) -> str:
-        if not self.api_key:
-            return "Chưa cấu hình GEMINI_API_KEY."
-
-        headers = {"Content-Type": "application/json"}
-        payload = {
-            "contents": [
-                {
-                    "parts": [{"text": prompt}]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.7,
-                "topP": 0.95,
-                "maxOutputTokens": 4096
-            }
-        }
-
-        last_error = ""
-        for m in self.models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
-            try:
-                res = requests.post(url, headers=headers, json=payload, timeout=40)
-                if res.status_code == 200:
-                    data = res.json()
-                    candidates = data.get('candidates', [])
-                    if candidates:
-                        return candidates[0]['content']['parts'][0]['text']
-                else:
-                    last_error = f"Mã {res.status_code}: {res.text}"
-            except Exception as e:
-                last_error = str(e)
-
-        return f"Xin lỗi, hiện tại hệ thống AI đang bận hoặc lỗi kết nối. ({last_error})"
+        return self._call_text_model(prompt, temperature=0.7, max_tokens=4096)
 
     def format_math_text(self, text: str) -> str:
         """
@@ -61,7 +156,7 @@ class GeminiService:
             return text
 
         if not self.api_key:
-            raise Exception("Chưa cấu hình GEMINI_API_KEY trong hệ thống.")
+            raise AppException("Chưa cấu hình API Key cho mô hình AI đang chọn.", status_code=400)
 
         prompt = f"""Bạn là một chuyên gia khảo thí và biên tập công thức Toán học cấp THCS tại Việt Nam.
 Người dùng vừa copy một đoạn văn bản/câu hỏi/lời giải từ file PDF hoặc Word vào hệ thống, nhưng do cơ chế phân tầng ký tự của PDF (layers/glyphs), các công thức toán học, đa thức, số mũ, phân số, căn thức, hệ phương trình, dấu phép tính (+, -, =) bị đảo lộn vị trí, tách rời hoặc xáo trộn (Ví dụ: "( ) 5 4 5 42 Ax x x x x x x x = -- +- + ++ 2 24 32 4 2" thực chất là "$A(x) = 2x^5 - 2x - 4x^4 + 3x - 2x^5 + 4x^4 + x^2 + 2$").
@@ -79,35 +174,11 @@ Yêu cầu thực hiện:
 4. Nếu có các phương án lựa chọn A, B, C, D thì giữ nguyên từng phương án và bọc công thức trong từng phương án bằng $...$.
 5. Chỉ trả về DUY NHẤT nội dung văn bản đã được khôi phục và chuẩn hóa hoàn chỉnh, tuyệt đối KHÔNG kèm giải thích thêm, KHÔNG bọc toàn bộ bằng markdown code block ```text hoặc ```latex."""
 
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "topP": 0.95,
-                "maxOutputTokens": 4096
-            }
-        }
-
-        last_err = ""
-        for m in self.models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
-            try:
-                res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=35)
-                if res.status_code == 200:
-                    data = res.json()
-                    candidates = data.get('candidates', [])
-                    if candidates:
-                        formatted = candidates[0].get('content', {}).get('parts', [])[0].get('text', '').strip()
-                        if formatted.startswith("```"):
-                            formatted = re.sub(r"^```(?:latex|markdown|text)?\n?", "", formatted)
-                            formatted = re.sub(r"\n?```$", "", formatted)
-                        return formatted
-                else:
-                    last_err = f"Gemini {m} lỗi ({res.status_code}): {res.text}"
-            except Exception as e:
-                last_err = str(e)
-
-        raise Exception(f"Không thể chuẩn hóa công thức: {last_err}")
+        formatted = self._call_text_model(prompt, temperature=0.1, max_tokens=4096)
+        if formatted.startswith("```"):
+            formatted = re.sub(r"^```(?:latex|markdown|text)?\n?", "", formatted)
+            formatted = re.sub(r"\n?```$", "", formatted)
+        return formatted
 
     def tutor_math(self, question: str, mode: str = "guide", history: list = None) -> str:
         # Xử lý nhanh các câu chào hỏi/kiểm tra phổ biến
@@ -148,23 +219,24 @@ Yêu cầu:
 {question}"""
         return self.generate_text(prompt)
 
-    def extract_questions(self, query: str, grade: int = 9) -> list:
+    def extract_questions(self, query: str, grade: int = 9, question_type: str = 'single') -> list:
+        option_descriptions = {
+            'single': 'Bốn phương án A–D, chỉ một phương án có is_correct là true.',
+            'true_false_group': 'Bốn nhận định dựa trên cùng một đề dẫn. Mỗi nhận định có label A–D, content là nội dung và is_correct là true nếu nhận định đúng hoặc false nếu sai.',
+            'short_answer': 'Một phần tử options với label A, content là đáp án ngắn để so khớp và is_correct là true. Không đưa đáp án vào đề bài.',
+        }
         prompt = f"""Bạn là chuyên gia thẩm định và biên soạn đề thi Toán THCS tại Việt Nam.
 Hãy tìm kiếm và tạo ra 3-5 câu hỏi Toán THCS chất lượng cao thuộc khối Lớp {grade} với chủ đề: "{query}".
+Dùng đúng dạng {question_type} cho mọi câu. Quy tắc trường options: {option_descriptions[question_type]}
 
 Yêu cầu trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo bất kỳ chữ nào khác, không có markdown ```json):
 {{
   "questions": [
     {{
       "content": "Nội dung câu hỏi Toán học (sử dụng công thức LaTeX $...$ hoặc $$...$$)",
-      "type": "single",
+      "type": "{question_type}",
       "difficulty": "medium",
-      "options": [
-        {{"label": "A", "content": "Nội dung phương án A với $LaTeX$", "is_correct": false}},
-        {{"label": "B", "content": "Nội dung phương án B với $LaTeX$", "is_correct": true}},
-        {{"label": "C", "content": "Nội dung phương án C với $LaTeX$", "is_correct": false}},
-        {{"label": "D", "content": "Nội dung phương án D với $LaTeX$", "is_correct": false}}
-      ],
+      "options": [{{"label": "A", "content": "Nội dung theo quy tắc ở trên", "is_correct": true}}],
       "solution": "Lời giải chi tiết từng bước có $LaTeX$"
     }}
   ]
@@ -182,20 +254,55 @@ Yêu cầu trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo
                 parsed = json_repair.loads(json_str)
             else:
                 parsed = json.loads(json_str, strict=False)
-            if isinstance(parsed, dict):
-                return parsed.get("questions", [])
-            return []
+            questions = parsed.get("questions", []) if isinstance(parsed, dict) else []
         except Exception:
             return []
+        if not isinstance(questions, list):
+            return []
+        if question_type not in OBJECTIVE_TYPES:
+            return questions
 
-    def scan_pdf_exam(self, pdf_base64: str, mode: str = 'all') -> dict:
+        valid = []
+        for question in questions:
+            if not isinstance(question, dict) or question.get("type") != question_type or not str(question.get("content") or "").strip():
+                continue
+            try:
+                validate_question_options(question_type, question.get("options"))
+            except AppException:
+                continue
+            valid.append(question)
+        return valid
+
+    @staticmethod
+    def _ordered_pdf_prompt(section_types: tuple[str, ...]) -> str:
+        included = ', '.join(section_types or PDF_SECTION_TYPES)
+        return f"""Đọc đề thi PDF và trả về JSON gồm title, grade, duration_minutes, total_score, difficulty và sections.
+Chỉ trích xuất các dạng sau: {included}. Bỏ qua mọi câu và phần thuộc dạng khác. Nếu không có câu phù hợp, trả về sections: [].
+Giữ nguyên thứ tự và ranh giới từng phần trong PDF, kể cả khi hai phần khác nhau có cùng dạng câu hỏi.
+Nếu một phần của PDF trộn nhiều dạng, tách thành các nhóm liên tiếp theo đúng thứ tự xuất hiện. Hai dạng đúng/sai trong cùng một phần dùng chung nhóm true_false_group.
+Nếu tài liệu không có tiêu đề phần, phân nhóm theo dạng câu hỏi liên tiếp. Không tạo câu hỏi mới.
+
+Mỗi mục trong sections có title, type và questions. Sao chép nguyên tiêu đề phần từ PDF vào title, kể cả số phần. Nếu không có tiêu đề, dùng null.
+Mỗi câu có type, content, score, difficulty, options và solution.
+- single: câu chọn một đáp án. options có các lựa chọn A–D, đúng một lựa chọn có is_correct: true.
+- Phần true_false_group có thể chứa cả hai dạng câu đúng/sai. Dùng type đúng của từng câu và giữ thứ tự trong phần.
+  - true_false: mỗi nhận định độc lập là một câu. Nội dung nhận định nằm ở content. options có A (Đúng), B (Sai) và đúng một lựa chọn có is_correct: true.
+  - true_false_group: câu có đề dẫn chung và bốn nhận định. Đề dẫn nằm ở content. options là bốn nhận định A–D, mỗi nhận định có is_correct là đúng/sai của chính nó.
+- short_answer: câu chỉ yêu cầu kết quả ngắn. options chứa đáp án với label A và is_correct: true.
+- essay: câu cần lời giải tự luận. options là [], solution là lời giải.
+Giữ công thức ở dạng LaTeX và dùng điểm ghi trong PDF nếu có.
+Ví dụ hình dạng JSON:
+{{"title":"Đề kiểm tra","grade":9,"duration_minutes":45,"total_score":10,"difficulty":"medium","sections":[{{"title":"PHẦN II. CÂU TRẢ LỜI NGẮN","type":"short_answer","questions":[{{"type":"short_answer","content":"Tính 2 + 3.","score":0.5,"difficulty":"easy","options":[{{"label":"A","content":"5","is_correct":true}}],"solution":"2 + 3 = 5"}}]}}]}}"""
+
+    def scan_pdf_exam(
+        self, pdf_base64: str, mode: str = 'all', section_types: tuple[str, ...] = ()
+    ) -> dict:
         """
-        Quét file PDF đề thi bằng Gemini 2.5 Flash / 3.5 Flash để trích xuất cả Trắc nghiệm và Tự luận.
+        Quét file PDF đề thi bằng Gemini để trích xuất cả Trắc nghiệm và Tự luận.
         mode: 'all' | 'mcq' | 'essay' | 'hybrid'
         """
         if not self.api_key:
-            raise Exception("Chưa cấu hình GEMINI_API_KEY trong hệ thống.")
-
+            raise Exception("Chưa cấu hình API Key AI trong hệ thống.")
         # Xử lý chuỗi base64 nếu có header data:...
         raw_b64 = pdf_base64
         if ',' in pdf_base64:
@@ -206,8 +313,7 @@ Yêu cầu trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm theo
         if mode == 'mcq':
             mode_instructions = """
 CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
-- Người dùng chỉ yêu cầu trích xuất câu hỏi TRẮC NGHIỆM (Multiple Choice).
-- Hãy CHỈ trích xuất các câu trắc nghiệm có phương án lựa chọn (A, B, C, D). Bỏ qua hoàn toàn mọi câu hỏi tự luận.
+- Chỉ trích xuất câu chấm tự động, gồm một đáp án, đúng/sai và trả lời ngắn. Bỏ qua câu tự luận.
 - Trường "essay_questions" BẮT BUỘC trả về danh sách rỗng: []
 """
         elif mode == 'essay':
@@ -232,10 +338,13 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
 
 2. Phần Trắc nghiệm (mcq_questions):
    - content: Đề bài câu trắc nghiệm. Các công thức toán học giữ nguyên hoặc chuyển sang LaTeX chuẩn $...$.
-   - type: 'single'
+   - type: 'single' cho câu chọn một đáp án, 'true_false' cho nhận định đúng/sai độc lập, 'true_false_group' cho câu đúng/sai gồm bốn nhận định, 'short_answer' cho câu chỉ yêu cầu kết quả ngắn.
    - score: Điểm số của câu (ví dụ: 0.25, 0.5, 1.0). Nếu đề không ghi rõ, tự phân bổ điểm hợp lý.
    - difficulty: 'easy', 'medium', hoặc 'hard'.
-   - options: Mảng đủ 4 đáp án [ { "label": "A", "content": "...", "is_correct": bool }, { "label": "B", ... } ]. Nếu đề thi có đáp án hoặc bạn giải được, hãy đánh dấu chính xác is_correct: true cho phương án đúng (duy nhất 1 đáp án true).
+   - options của 'single': bốn lựa chọn có label A–D và chỉ một lựa chọn có is_correct: true.
+   - options của 'true_false': A (Đúng), B (Sai), đúng một lựa chọn có is_correct: true. Mỗi nhận định độc lập là một câu có nội dung nằm ở content.
+   - options của 'true_false_group': bốn nhận định a–d với label A–D. Mỗi nhận định có nội dung riêng và is_correct là true nếu đúng hoặc false nếu sai. Giữ phần đề dẫn ở content của câu.
+   - options của 'short_answer': một phần tử có label "A", content là đáp án ngắn và is_correct: true.
    - solution: Lời giải thích ngắn gọn vì sao đáp án đó đúng.
 
 3. Phần Tự luận (essay_questions):
@@ -280,6 +389,63 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
   ]
 }"""
         )
+        if mode == 'sections':
+            prompt = self._ordered_pdf_prompt(section_types)
+
+        if self.provider == 'groq':
+            raw_text = self._scan_pdf_with_groq(raw_b64, prompt)
+        else:
+            raw_text = self._scan_pdf_with_gemini(raw_b64, prompt)
+
+        return self._parse_pdf_exam(raw_text, mode, section_types)
+
+    def _scan_pdf_with_groq(self, raw_b64: str, prompt: str) -> str:
+        import pypdfium2 as pdfium
+
+        try:
+            document = base64.b64decode(raw_b64, validate=True)
+            with PDF_RENDER_LOCK, pdfium.PdfDocument(document) as pdf:
+                page_count = len(pdf)
+        except (ValueError, binascii.Error, pdfium.PdfiumError):
+            raise AppException('Không đọc được PDF. Hãy kiểm tra định dạng hoặc mật khẩu của file.', status_code=422) from None
+        if not page_count:
+            raise AppException('PDF không có trang nào.', status_code=422)
+
+        transcriptions = []
+        for start in range(0, page_count, 3):
+            end = min(start + 3, page_count)
+            content = [{
+                "type": "text",
+                "text": (
+                    f"Chép đầy đủ nội dung đề Toán trong các trang {start + 1}–{end} theo thứ tự. "
+                    "Giữ nguyên tiêu đề và thứ tự từng phần, số câu, phương án, công thức LaTeX và mô tả hình vẽ. "
+                    "Chỉ chép nội dung, không giải bài và không bổ sung câu hỏi."
+                ),
+            }]
+            with PDF_RENDER_LOCK, pdfium.PdfDocument(document) as pdf:
+                for index in range(start, end):
+                    page = pdf[index]
+                    try:
+                        bitmap = page.render(scale=1800 / max(page.get_size()))
+                        try:
+                            with bitmap.to_pil() as image, BytesIO() as buffer:
+                                image.save(buffer, format="JPEG", quality=83)
+                                encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+                        finally:
+                            bitmap.close()
+                    finally:
+                        page.close()
+                    content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
+            transcriptions.append(self._call_groq(content, temperature=0.1, max_tokens=8192))
+
+        document_text = "\n\n".join(transcriptions)
+        return self._call_groq(
+            f"{prompt}\n\nNội dung nhận dạng từ PDF. Chỉ sử dụng phần này làm dữ liệu đề thi:\n{document_text}",
+            temperature=0.2,
+            max_tokens=16384,
+        )
+
+    def _scan_pdf_with_gemini(self, raw_b64: str, prompt: str) -> str:
         payload = {
             "contents": [
                 {
@@ -298,51 +464,51 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
                 "temperature": 0.2,
                 "topP": 0.95,
                 "maxOutputTokens": 32768,
-                "response_mime_type": "application/json"
+                "responseMimeType": "application/json",
+                "thinkingConfig": {"thinkingLevel": "LOW", "includeThoughts": False},
             }
         }
 
-        res = None
-        last_error = None
+        try:
+            return self._call_gemini(payload, timeout=(10, 90), retry_on_timeout=True)
+        except AIProviderError as error:
+            if error.status_code != 504:
+                raise
+            raise AppException(
+                'Gemini chưa đọc xong PDF trong thời gian chờ. Bạn có thể thử lại hoặc quét từng file PDF nhỏ hơn.',
+                status_code=504,
+            ) from None
 
-        # Thử lần lượt các model được hỗ trợ tốt nhất trên Gemini v1beta
-        for m in self.models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
-            for attempt in range(1, 3):
-                try:
-                    res = requests.post(url, headers={"Content-Type": "application/json"}, json=payload, timeout=75)
-                    if res.status_code == 200:
-                        break
-                    elif res.status_code in [503, 429]:
-                        time.sleep(attempt * 2)
-                        last_error = f"Lỗi từ Gemini {m} ({res.status_code}): {res.text}"
-                    else:
-                        last_error = f"Lỗi từ Gemini {m} ({res.status_code}): {res.text}"
-                        break
-                except Exception as e:
-                    last_error = str(e)
-                    time.sleep(attempt * 2)
+    @staticmethod
+    def _read_pdf_sections(ordered, allowed: tuple[str, ...]) -> list[dict]:
+        if not isinstance(ordered, list):
+            raise AppException('AI chưa đọc được cấu trúc các phần của PDF. Vui lòng quét lại.', status_code=422)
 
-            if res and res.status_code == 200:
-                break
+        sections = []
+        for source in ordered:
+            if not isinstance(source, dict) or not isinstance(source.get('questions'), list):
+                continue
+            title = source.get('title')
+            title = (title.strip()[:255] or None) if isinstance(title, str) else None
+            part = None
+            for question in source['questions']:
+                if not isinstance(question, dict):
+                    continue
+                content = question.get('content')
+                if not isinstance(content, str) or not content.strip():
+                    continue
+                kind = question.get('type') or source.get('type')
+                section_kind = 'true_false_group' if kind == 'true_false' else kind
+                if section_kind not in allowed:
+                    part = None
+                    continue
+                if part is None or part['type'] != section_kind:
+                    part = {'title': title, 'type': section_kind, 'questions': []}
+                    sections.append(part)
+                part['questions'].append({**question, 'type': kind})
+        return sections
 
-        if not res or res.status_code != 200:
-            raise Exception(f"Không thể phân tích file PDF qua Gemini: {last_error}")
-
-        res_data = res.json()
-        candidates = res_data.get('candidates', [])
-        if not candidates:
-            feedback = res_data.get('promptFeedback', {})
-            raise Exception(f"Gemini không trả về kết quả (Prompt Feedback: {feedback})")
-
-        candidate = candidates[0]
-        parts = candidate.get('content', {}).get('parts', [])
-        if not parts:
-            finish_reason = candidate.get('finishReason', 'UNKNOWN')
-            raise Exception(f"Phản hồi từ Gemini rỗng (Finish Reason: {finish_reason})")
-
-        raw_text = parts[0].get('text', '{}').strip()
-
+    def _parse_pdf_exam(self, raw_text: str, mode: str, section_types: tuple[str, ...] = ()) -> dict:
         # Làm sạch chuỗi JSON nếu có markdown hoặc văn bản phụ
         clean_text = raw_text
         if "```" in clean_text:
@@ -389,8 +555,13 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
 
         mcq_questions = data.get("mcq_questions") or []
         essay_questions = data.get("essay_questions") or []
+        sections = []
 
-        if mode == 'mcq':
+        if mode == 'sections':
+            sections = self._read_pdf_sections(data.get('sections'), section_types or PDF_SECTION_TYPES)
+            mcq_questions = [q for section in sections if section['type'] != 'essay' for q in section['questions']]
+            essay_questions = [q for section in sections if section['type'] == 'essay' for q in section['questions']]
+        elif mode == 'mcq':
             essay_questions = []
         elif mode == 'essay':
             mcq_questions = []
@@ -402,6 +573,7 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
             "duration_minutes": int(data.get("duration_minutes") or 45),
             "total_score": float(data.get("total_score") or 10.0),
             "difficulty": data.get("difficulty") or "medium",
+            **({'sections': sections} if mode == 'sections' else {}),
             "mcq_questions": mcq_questions,
             "essay_questions": essay_questions
         }
@@ -434,36 +606,7 @@ Hãy phân tích mô tả hình học sau và trả về DUY NHẤT một JSON o
 Mô tả hình cần vẽ:
 \"\"\"{description.strip()}\"\"\""""
 
-        headers = {"Content-Type": "application/json"}
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": 2048,
-            },
-        }
-
-        last_error = ""
-        raw_text = ""
-        for m in self.models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
-            try:
-                res = requests.post(url, headers=headers, json=payload, timeout=30)
-                if res.status_code == 200:
-                    candidates = res.json().get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        if parts:
-                            raw_text = parts[0].get("text", "").strip()
-                            if raw_text:
-                                break
-                else:
-                    last_error = f"Mã {res.status_code}: {res.text[:200]}"
-            except Exception as e:
-                last_error = str(e)
-
-        if not raw_text:
-            raise Exception(f"Không thể gọi Gemini dựng hình: {last_error}")
+        raw_text = self._call_text_model(prompt, temperature=0.2, max_tokens=2048)
 
         clean_text = raw_text
         if "```" in clean_text:
@@ -570,36 +713,7 @@ Quy tắc hình học quan trọng:
 Mô tả hình không gian của người dùng:
 \"\"\"{description.strip()}\"\"\""""
 
-        headers = {"Content-Type": "application/json"}
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.15,
-                "maxOutputTokens": 4096,
-            },
-        }
-
-        last_error = ""
-        raw_text = ""
-        for m in self.models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={self.api_key}"
-            try:
-                res = requests.post(url, headers=headers, json=payload, timeout=35)
-                if res.status_code == 200:
-                    candidates = res.json().get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        if parts:
-                            raw_text = parts[0].get("text", "").strip()
-                            if raw_text:
-                                break
-                else:
-                    last_error = f"Mã {res.status_code}: {res.text[:200]}"
-            except Exception as e:
-                last_error = str(e)
-
-        if not raw_text:
-            raise Exception(f"Không thể gọi Gemini dựng mô hình 3D: {last_error}")
+        raw_text = self._call_text_model(prompt, temperature=0.15, max_tokens=4096)
 
         clean_text = raw_text
         if "```" in clean_text:

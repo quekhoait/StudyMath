@@ -2,6 +2,7 @@ import json
 import random
 from collections import defaultdict
 from datetime import datetime
+from math import isfinite
 from typing import Optional, List
 from sqlalchemy import select, func
 from sqlalchemy.orm import joinedload, selectinload
@@ -11,8 +12,39 @@ from app.models.assignment_model import Submission, SubmissionAnswer
 from app.models.question_model import Question, QuestionOption
 from app.models.user_model import User
 from app.repositories import exam_repo, user_repo
+from app.services.question_answers import OBJECTIVE_TYPES, grade_answer, objective_exam_score, validate_question_options
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
+
+
+def _validate_objective_question(data, question_type, *, new=False):
+    if question_type not in OBJECTIVE_TYPES:
+        return
+    if (new or 'content' in data) and not str(data.get('content') or '').strip():
+        raise AppException('Vui lòng nhập nội dung câu hỏi.')
+    try:
+        score = float(data.get('score', 1))
+    except (ValueError, TypeError):
+        score = 0.0
+    if not isfinite(score) or score <= 0:
+        raise AppException('Điểm câu hỏi phải lớn hơn 0.')
+    if new or 'options' in data:
+        validate_question_options(question_type, data.get('options', []))
+
+
+def _get_section_fields(data):
+    index = data.get('section_index')
+    if index is not None and (type(index) is not int or not 1 <= index <= 2147483647):
+        raise AppException('Số thứ tự phần trong đề không hợp lệ.')
+    title = data.get('section_title')
+    if index is not None and isinstance(title, str):
+        title = title.strip()[:255] or None
+    else:
+        title = None
+    return {
+        'section_index': index,
+        'section_title': title,
+    }
 
 
 def _normalize_question_images(q_data: dict):
@@ -257,9 +289,10 @@ def create_exam(data: dict, user_id: int) -> dict:
         pdf_url=pdf_url,
         show_solution_mode=data.get('show_solution_mode', 'after_submit')
     )
-    exam = exam_repo.save(exam)
+    db.session.add(exam)
+    db.session.flush()
 
-    # Thêm câu hỏi (hỗ trợ cả câu hỏi trắc nghiệm và câu hỏi tự luận cùng lúc)
+    # Thêm câu hỏi của các phần trong cùng giao dịch với đề thi.
     mcq_list = data.get('mcq_questions') or data.get('questions') or []
     essay_list = data.get('essay_questions') or []
 
@@ -270,11 +303,14 @@ def create_exam(data: dict, user_id: int) -> dict:
 
     for idx, q_data in enumerate(raw_questions, start=1):
         q_id = q_data.get('id') or q_data.get('question_id')
+        if not q_id:
+            _validate_objective_question(q_data, q_data.get('type'), new=True)
         if q_id:
             eq = ExamQuestion(
                 exam_id=exam.id,
                 question_id=int(q_id),
                 order_index=idx,
+                **_get_section_fields(q_data),
                 score=float(q_data.get('score', 1.0))
             )
             db.session.add(eq)
@@ -314,6 +350,7 @@ def create_exam(data: dict, user_id: int) -> dict:
                 exam_id=exam.id,
                 question_id=new_q.id,
                 order_index=idx,
+                **_get_section_fields(q_data),
                 score=float(q_data.get('score', 1.0))
             )
             db.session.add(eq)
@@ -654,10 +691,13 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
 
         for idx, q_data in enumerate(raw_questions, start=1):
             q_id = q_data.get('id') or q_data.get('question_id')
+            if not q_id:
+                _validate_objective_question(q_data, q_data.get('type'), new=True)
             if q_id:
                 # Nếu câu hỏi đã có ID
                 existing_q = Question.query.get(int(q_id))
                 if existing_q:
+                    _validate_objective_question(q_data, existing_q.type)
                     if q_data.get('content'):
                         existing_q.content = q_data['content'].strip()
                     if 'solution' in q_data:
@@ -685,6 +725,7 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                     exam_id=exam.id,
                     question_id=int(q_id),
                     order_index=idx,
+                    **_get_section_fields(q_data),
                     score=float(q_data.get('score', 1.0))
                 )
                 db.session.add(eq)
@@ -723,6 +764,7 @@ def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
                     exam_id=exam.id,
                     question_id=new_q.id,
                     order_index=idx,
+                    **_get_section_fields(q_data),
                     score=float(q_data.get('score', 1.0))
                 )
                 db.session.add(eq)
@@ -866,6 +908,7 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
 
     total_questions = len(exam.questions)
     correct_count = 0
+    earned_points = 0.0
     has_essay = False
 
     # Xử lý đề thi chỉ PDF (không có câu hỏi con trên hệ thống)
@@ -892,21 +935,20 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
         q = eq.question
         if not q:
             continue
-        user_ans = str(answers_map.get(str(q.id)) or answers_map.get(q.id) or '').strip()
+        answer = answers_map.get(str(q.id), answers_map.get(q.id))
 
         # Kiểm tra nếu là câu hỏi tự luận
-        is_essay = (q.type == 'essay') or (not q.options)
+        is_essay = q.type == 'essay' or (not q.options and q.type not in OBJECTIVE_TYPES)
         if is_essay:
+            user_ans = str(answer or '').strip()
             has_essay = True
             is_correct = None
             q_score = None
         else:
-            is_correct = False
-            correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
-            if correct_opt and user_ans.upper() == correct_opt.upper():
-                is_correct = True
-                correct_count += 1
-            q_score = eq.score if is_correct else 0.0
+            user_ans, is_correct, fraction = grade_answer(q, answer)
+            correct_count += int(is_correct)
+            q_score = eq.score * fraction
+            earned_points += q_score
 
         ans_record = existing_ans_map.get(q.id)
         if not ans_record:
@@ -924,7 +966,7 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
             ans_record.score = q_score
 
     # Tính điểm trắc nghiệm
-    score = round((correct_count / total_questions) * exam.total_score, 2) if total_questions > 0 and not has_essay else None
+    score = objective_exam_score(exam, correct_count, earned_points) if not has_essay else None
     sub.score = score
     sub.submitted_at = datetime.utcnow()
     sub.status = 'graded' if not has_essay else 'submitted'

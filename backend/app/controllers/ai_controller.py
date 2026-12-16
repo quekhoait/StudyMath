@@ -4,7 +4,8 @@ import socket
 from urllib.parse import urlparse
 from flask import Blueprint, request
 from app.services import ai_service, cloudinary_service
-from app.services.gemini_service import GeminiService
+from app.services.gemini_service import GeminiService, PDF_SECTION_TYPES
+from app.utils.exception import AppException
 from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.json import NewPackage, StatusResponse
 
@@ -12,11 +13,15 @@ ai_api = Blueprint('ai_api', __name__, url_prefix='/api/ai')
 MAX_PDF_BYTES = 25 * 1024 * 1024  # 25MB
 
 
-def _get_current_user_api_key():
+def _get_current_user_ai_config():
     user = get_current_user()
-    if user and user.gemini_api_key and user.gemini_api_key.strip():
-        return user.gemini_api_key.strip()
-    return None
+    if not user:
+        return None, 'gemini'
+    provider = user.selected_ai_provider
+    raw_key = user.groq_api_key if provider == 'groq' else user.gemini_api_key
+    if raw_key and raw_key.strip():
+        return raw_key.strip(), provider
+    return None, provider
 
 
 def _is_safe_external_pdf_url(url: str) -> bool:
@@ -50,16 +55,17 @@ def ai_chat():
     """
     Hỏi đáp, hướng dẫn giải Toán THCS tương tác trực tiếp với MathBot AI (Gemini).
     """
-    api_key = _get_current_user_api_key()
+    data = request.get_json(silent=True) or {}
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
+        provider_label = 'Groq' if provider == 'groq' else 'Google Gemini'
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng trợ lý AI.',
-            data={'requires_api_key': True},
+            message=f'Bạn chưa cấu hình API Key cho {provider_label}. Vui lòng cập nhật trong trang Hồ sơ.',
+            data={'requires_api_key': True, 'provider': provider},
             status_code=400
         )
 
-    data = request.get_json(silent=True) or {}
     message = data.get('message', '').strip()
     mode = data.get('mode', 'guide')
     history = data.get('history', [])
@@ -72,7 +78,7 @@ def ai_chat():
         )
 
     try:
-        gemini = GeminiService(api_key=api_key)
+        gemini = GeminiService(api_key=api_key, provider=provider)
         reply = gemini.tutor_math(message, mode=mode, history=history)
         streak_data = None
         try:
@@ -92,12 +98,14 @@ def ai_chat():
             },
             status_code=200
         )
-    except Exception as e:
+    except AppException:
+        raise
+    except Exception:
         import traceback
         traceback.print_exc()
         return NewPackage(
             status=StatusResponse.ERROR,
-            message=f'Lỗi khi trao đổi với AI: {str(e)}',
+            message='Không thể trao đổi với gia sư AI. Vui lòng thử lại.',
             status_code=500
         )
 
@@ -105,21 +113,27 @@ def ai_chat():
 @ai_api.route('/extract', methods=['POST'])
 @role_required('admin', 'teacher')
 def extract_questions():
-    api_key = _get_current_user_api_key()
+    data = request.get_json() or {}
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
+        provider_label = 'Groq' if provider == 'groq' else 'Google Gemini'
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng tính năng cào dữ liệu AI.',
-            data={'requires_api_key': True},
+            message=f'Bạn chưa cấu hình API Key cho {provider_label}. Vui lòng cập nhật trong trang Hồ sơ.',
+            data={'requires_api_key': True, 'provider': provider},
             status_code=400
         )
 
     user = get_current_user()
-    data = request.get_json() or {}
     query = data.get('query', '').strip()
     grade = data.get('grade', 9)
+    question_type = data.get('question_type', 'single')
+    if question_type not in ('single', 'true_false_group', 'short_answer'):
+        raise AppException('Dạng câu hỏi AI không hợp lệ.')
 
-    result = ai_service.extract_questions_with_ai(query, int(grade), user.id, api_key=api_key)
+    result = ai_service.extract_questions_with_ai(
+        query, int(grade), user.id, api_key=api_key, provider=provider, question_type=question_type
+    )
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message=f'Trợ lý AI đã trích xuất thành công {result["count"]} câu hỏi!',
@@ -135,11 +149,11 @@ def scan_pdf_exam():
     Quét tài liệu PDF đề thi bằng Gemini 2.5 Flash để soạn đề gồm cả Trắc nghiệm & Tự luận.
     Đồng thời tự động lưu trữ file PDF lên Cloudinary để làm tài liệu đính kèm đề thi.
     """
-    api_key = _get_current_user_api_key()
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng tính năng quét đề AI.',
+            message='Bạn chưa cấu hình API Key cho mô hình AI đang chọn. Vui lòng cập nhật trong trang Hồ sơ.',
             data={'requires_api_key': True},
             status_code=400
         )
@@ -205,12 +219,22 @@ def scan_pdf_exam():
             status_code=400
         )
 
-    mode = request.form.get('mode') or (request.get_json(silent=True) or {}).get('mode', 'all')
-    save_pdf_to_cloud = (request.form.get('save_pdf_to_cloud') or (request.get_json(silent=True) or {}).get('save_pdf_to_cloud')) in ['true', True, '1']
+    body = request.get_json(silent=True) or {}
+    mode = request.form.get('mode') or body.get('mode', 'all')
+    save_pdf_to_cloud = (request.form.get('save_pdf_to_cloud') or body.get('save_pdf_to_cloud')) in ['true', True, '1']
+    section_types = ()
+    if mode == 'sections':
+        selected = request.form.getlist('section_types') if raw_file is not None else body.get('section_types', [])
+        if not isinstance(selected, list) or any(item not in PDF_SECTION_TYPES for item in selected):
+            raise AppException('Dạng câu hỏi dùng để quét PDF không hợp lệ.', status_code=400)
+        section_types = tuple(dict.fromkeys(selected))
 
     try:
-        gemini = GeminiService(api_key=api_key)
-        parsed_exam = gemini.scan_pdf_exam(pdf_base64, mode=mode)
+        gemini = GeminiService(api_key=api_key, provider=provider)
+        if mode == 'sections':
+            parsed_exam = gemini.scan_pdf_exam(pdf_base64, mode=mode, section_types=section_types)
+        else:
+            parsed_exam = gemini.scan_pdf_exam(pdf_base64, mode=mode)
 
         # Chỉ lưu file PDF lên Cloudinary nếu người dùng yêu cầu rõ ràng (chế độ Chỉ file PDF)
         # Các hình thức tạo đề Trắc nghiệm / Tự luận chỉ đọc tạm file và trích xuất câu hỏi, không lưu PDF lên cloud
@@ -232,7 +256,9 @@ def scan_pdf_exam():
         mcq_count = len(parsed_exam.get('mcq_questions', []))
         essay_count = len(parsed_exam.get('essay_questions', []))
 
-        if mode == 'mcq':
+        if mode == 'sections':
+            msg = f'Đã trích xuất {mcq_count + essay_count} câu hỏi từ PDF.'
+        elif mode == 'mcq':
             msg = f'AI đã quét và trích xuất thành công {mcq_count} câu trắc nghiệm!'
         elif mode == 'essay':
             msg = f'AI đã quét và trích xuất thành công {essay_count} câu tự luận!'
@@ -245,12 +271,14 @@ def scan_pdf_exam():
             data=parsed_exam,
             status_code=200
         )
-    except Exception as e:
+    except AppException:
+        raise
+    except Exception:
         import traceback
         traceback.print_exc()
         return NewPackage(
             status=StatusResponse.ERROR,
-            message=f'Không thể phân tích file PDF: {str(e)}',
+            message='Không thể phân tích file PDF. Vui lòng thử lại.',
             status_code=500
         )
 
@@ -262,16 +290,17 @@ def format_math():
     Sử dụng AI Gemini để nhận diện và sửa các công thức toán học bị vỡ, xáo trộn
     do copy-paste từ PDF/Word, chuyển thành định dạng LaTeX KaTeX ($...$).
     """
-    api_key = _get_current_user_api_key()
+    data = request.get_json(silent=True) or {}
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
+        provider_label = 'Groq' if provider == 'groq' else 'Google Gemini'
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong trang Cá nhân (Profile) để sử dụng AI sửa công thức.',
-            data={'requires_api_key': True},
+            message=f'Bạn chưa cấu hình API Key cho {provider_label}.',
+            data={'requires_api_key': True, 'provider': provider},
             status_code=400
         )
 
-    data = request.get_json(silent=True) or {}
     text = data.get('text', '').strip()
     if not text:
         return NewPackage(
@@ -281,7 +310,7 @@ def format_math():
         )
 
     try:
-        gemini = GeminiService(api_key=api_key)
+        gemini = GeminiService(api_key=api_key, provider=provider)
         formatted = gemini.format_math_text(text)
         return NewPackage(
             status=StatusResponse.SUCCESS,
@@ -292,12 +321,14 @@ def format_math():
             },
             status_code=200
         )
-    except Exception as e:
+    except AppException:
+        raise
+    except Exception:
         import traceback
         traceback.print_exc()
         return NewPackage(
             status=StatusResponse.ERROR,
-            message=f'Lỗi khi chuẩn hóa công thức: {str(e)}',
+            message='Không thể chuẩn hóa công thức. Vui lòng thử lại.',
             status_code=500
         )
 
@@ -308,16 +339,17 @@ def generate_geometry():
     """
     Phân tích mô tả hình học tiếng Việt bằng Gemini API để trả về cấu hình hình vẽ 2D/3D.
     """
-    api_key = _get_current_user_api_key()
+    data = request.get_json(silent=True) or {}
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
+        provider_label = 'Groq' if provider == 'groq' else 'Google Gemini'
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key để sử dụng tính năng vẽ hình AI.',
-            data={'requires_api_key': True},
+            message=f'Bạn chưa cấu hình API Key cho {provider_label}.',
+            data={'requires_api_key': True, 'provider': provider},
             status_code=400
         )
 
-    data = request.get_json(silent=True) or {}
     description = (data.get('description') or '').strip()
     if not description:
         return NewPackage(
@@ -327,7 +359,7 @@ def generate_geometry():
         )
 
     try:
-        gemini = GeminiService(api_key=api_key)
+        gemini = GeminiService(api_key=api_key, provider=provider)
         spec = gemini.generate_geometry_spec(description)
         return NewPackage(
             status=StatusResponse.SUCCESS,
@@ -335,12 +367,14 @@ def generate_geometry():
             data=spec,
             status_code=200
         )
-    except Exception as e:
+    except AppException:
+        raise
+    except Exception:
         import traceback
         traceback.print_exc()
         return NewPackage(
             status=StatusResponse.ERROR,
-            message=f'Lỗi khi phân tích hình học bằng AI: {str(e)}',
+            message='Không thể phân tích mô tả hình học. Vui lòng thử lại.',
             status_code=500
         )
 
@@ -351,16 +385,17 @@ def generate_3d_scene():
     """
     Tạo mô hình hình học không gian 3D tương tác thực tế từ mô tả bằng Gemini AI.
     """
-    api_key = _get_current_user_api_key()
+    data = request.get_json(silent=True) or {}
+    api_key, provider = _get_current_user_ai_config()
     if not api_key:
+        provider_label = 'Groq' if provider == 'groq' else 'Google Gemini'
         return NewPackage(
             status=StatusResponse.ERROR,
-            message='Bạn chưa cấu hình Gemini API Key. Vui lòng cập nhật API Key trong Hồ sơ để dùng tính năng AI tạo hình 3D.',
-            data={'requires_api_key': True},
+            message=f'Bạn chưa cấu hình API Key cho {provider_label}.',
+            data={'requires_api_key': True, 'provider': provider},
             status_code=400
         )
 
-    data = request.get_json(silent=True) or {}
     description = (data.get('description') or '').strip()
     if not description:
         return NewPackage(
@@ -370,7 +405,7 @@ def generate_3d_scene():
         )
 
     try:
-        gemini = GeminiService(api_key=api_key)
+        gemini = GeminiService(api_key=api_key, provider=provider)
         scene = gemini.generate_3d_scene(description)
         return NewPackage(
             status=StatusResponse.SUCCESS,
@@ -378,11 +413,13 @@ def generate_3d_scene():
             data=scene,
             status_code=200
         )
-    except Exception as e:
+    except AppException:
+        raise
+    except Exception:
         import traceback
         traceback.print_exc()
         return NewPackage(
             status=StatusResponse.ERROR,
-            message=f'Lỗi khi dựng mô hình 3D bằng AI: {str(e)}',
+            message='Không thể dựng mô hình 3D bằng AI. Vui lòng thử lại.',
             status_code=500
         )

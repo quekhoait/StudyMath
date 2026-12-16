@@ -11,7 +11,8 @@ class Question(SoftDeleteModel):
     chapter_id = db.Column(db.Integer, db.ForeignKey('chapters.id'), nullable=True, index=True)
     topic_id = db.Column(db.Integer, db.ForeignKey('topics.id'), nullable=True, index=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
-    type = db.Column(db.String(50), default='single', index=True)  # 'single', 'multiple', 'true_false', 'fill', 'essay'
+    # true_false stores two choices. true_false_group stores the truth value of each statement.
+    type = db.Column(db.String(50), default='single', index=True)
     content = db.Column(db.Text, nullable=False)
     difficulty = db.Column(db.String(50), default='medium', index=True)  # 'easy', 'medium', 'hard', 'very_hard'
     has_image = db.Column(db.Boolean, default=False)
@@ -65,7 +66,10 @@ class Question(SoftDeleteModel):
             'status': self.status,
             'solution': self.solution if include_correct else None,
             'solution_image_url': self.solution_image_url if include_correct else None,
-            'options': [opt.to_dict(include_correct) for opt in self.options],
+            'options': [
+                opt.to_dict(include_correct) for opt in self.options
+                if include_correct or self.type != 'short_answer'
+            ],
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
 

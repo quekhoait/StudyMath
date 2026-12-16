@@ -221,6 +221,8 @@ def create_app(config_class=Config):
                     ("last_study_date", "ALTER TABLE users ADD COLUMN last_study_date DATE NULL"),
                     ("streak_freezes", "ALTER TABLE users ADD COLUMN streak_freezes INTEGER DEFAULT 0"),
                     ("last_freeze_used_date", "ALTER TABLE users ADD COLUMN last_freeze_used_date DATE NULL"),
+                    ("ai_provider", "ALTER TABLE users ADD COLUMN ai_provider VARCHAR(50) DEFAULT 'gemini'"),
+                    ("groq_api_key", "ALTER TABLE users ADD COLUMN groq_api_key VARCHAR(255) NULL"),
                 ]
                 for col_name, sql in user_alters:
                     if col_name not in u_cols:
@@ -237,6 +239,15 @@ def create_app(config_class=Config):
                     with db.engine.connect() as conn:
                         conn.execute(text("ALTER TABLE exams ADD COLUMN show_solution_mode VARCHAR(50) DEFAULT 'after_submit'"))
                         conn.commit()
+
+            if 'exam_questions' in tables:
+                exam_question_cols = {column['name'] for column in inspector.get_columns('exam_questions')}
+                if 'section_index' not in exam_question_cols:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE exam_questions ADD COLUMN section_index INTEGER NULL"))
+                if 'section_title' not in exam_question_cols:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE exam_questions ADD COLUMN section_title VARCHAR(255) NULL"))
 
             # Tự động bổ sung các Index tối ưu hiệu năng cho CSDL hiện hữu
             perf_indexes = [

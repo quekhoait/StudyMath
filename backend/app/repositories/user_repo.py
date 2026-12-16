@@ -66,6 +66,11 @@ def update_user_profile(user: User, profile_data: UserProfileDto) -> User:
     if hasattr(profile_data, 'gemini_api_key') and profile_data.gemini_api_key is not None:
         key_val = profile_data.gemini_api_key.strip()
         user.gemini_api_key = key_val if key_val else None
+    if hasattr(profile_data, 'ai_provider') and profile_data.ai_provider in ('gemini', 'groq'):
+        user.ai_provider = profile_data.ai_provider
+    if hasattr(profile_data, 'groq_api_key') and profile_data.groq_api_key is not None:
+        groq_key = profile_data.groq_api_key.strip()
+        user.groq_api_key = groq_key if groq_key else None
 
     db.session.flush()
     return user

@@ -55,6 +55,8 @@ class Exam(SoftDeleteModel):
                 {
                     **eq.question.to_dict(include_correct=can_see_correct),
                     'order_index': eq.order_index,
+                    'section_index': eq.section_index,
+                    'section_title': eq.section_title,
                     'score': eq.score
                 }
                 for eq in sorted(self.questions, key=lambda x: x.order_index)
@@ -70,6 +72,8 @@ class ExamQuestion(BaseModel):
     exam_id = db.Column(db.Integer, db.ForeignKey('exams.id'), nullable=False, index=True)
     question_id = db.Column(db.Integer, db.ForeignKey('questions.id'), nullable=False, index=True)
     order_index = db.Column(db.Integer, default=1)
+    section_index = db.Column(db.Integer, nullable=True)
+    section_title = db.Column(db.String(255), nullable=True)
     score = db.Column(db.Float, default=1.0)
 
     question = db.relationship('Question')

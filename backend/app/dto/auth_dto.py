@@ -60,6 +60,8 @@ class UserProfileDto:
     current_password: Optional[str] = None
     new_password: Optional[str] = None
     gemini_api_key: Optional[str] = None
+    ai_provider: Optional[str] = None
+    groq_api_key: Optional[str] = None
 
     def to_dict(self):
         return asdict(self)
@@ -183,6 +185,8 @@ class UpdateProfileRequestDto(Schema):
     current_password = fields.String(required=False, allow_none=True)
     new_password = fields.String(required=False, allow_none=True, validate=validate.Length(min=6))
     gemini_api_key = fields.String(required=False, allow_none=True)
+    ai_provider = fields.String(required=False, allow_none=True, validate=validate.OneOf(['gemini', 'groq']))
+    groq_api_key = fields.String(required=False, allow_none=True)
 
     @post_load
     def make_dto(self, data, **kwargs):

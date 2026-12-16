@@ -6,12 +6,14 @@ from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
 
-def extract_questions_with_ai(query: str, grade: int, user_id: int, api_key: str = None) -> dict:
+def extract_questions_with_ai(
+    query: str, grade: int, user_id: int, api_key: str = None, provider: str = 'gemini', question_type: str = 'single'
+) -> dict:
     if not query:
         raise AppException(ErrorCode.AI_QUERY_REQUIRED)
 
-    service = GeminiService(api_key=api_key)
-    questions = service.extract_questions(query, grade=int(grade))
+    service = GeminiService(api_key=api_key, provider=provider)
+    questions = service.extract_questions(query, grade=int(grade), question_type=question_type)
 
     job = AiImportJob(
         created_by=user_id,

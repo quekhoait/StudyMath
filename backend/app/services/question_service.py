@@ -5,6 +5,7 @@ from app.models.exam_model import Exam, ExamQuestion
 from app.models.assignment_model import Submission
 from app.models.user_model import User
 from app.repositories import question_repo
+from app.services.question_answers import answer_key, validate_question_options
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
@@ -36,6 +37,7 @@ def get_questions(params: dict, current_user: Optional[User] = None) -> dict:
 
 
 def create_question(data: dict, user_id: int) -> dict:
+    validate_question_options(data.get('type', 'single'), data.get('options', []))
     q = Question(
         content=data['content'],
         type=data.get('type', 'single'),
@@ -120,13 +122,13 @@ def get_question_solution(question_id: int, current_user: Optional[User] = None,
                 status_code=403
             )
 
-    correct_opt = next((opt.label for opt in q.options if opt.is_correct), None)
     return {
         'id': q.id,
         'type': q.type,
         'content': q.content,
         'solution': q.solution,
-        'correct_answer': correct_opt,
+        'correct_answer': answer_key(q),
+        **({'options': [opt.to_dict() for opt in q.options]} if q.type == 'true_false_group' else {}),
     }
 
 
