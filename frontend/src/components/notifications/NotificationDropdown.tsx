@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useAuthStore } from "@/stores/authStore"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,6 +65,7 @@ function formatRelativeTime(dateStr: string) {
 
 export function NotificationDropdown() {
   const router = useRouter()
+  const userId = useAuthStore((state) => state.user?.id)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [selectedNotif, setSelectedNotif] = useState<NotificationItem | null>(null)
@@ -73,7 +75,9 @@ export function NotificationDropdown() {
 
   // Fetch danh sách thông báo (tắt polling khi WebSocket đang kết nối ổn định để giảm tải máy chủ)
   const { data, isLoading } = useQuery({
-    queryKey: ["notifications"],
+    queryKey: ["notifications", userId],
+    enabled: !!userId,
+    gcTime: 0,
     queryFn: () => notificationApi.getNotifications(30),
     refetchInterval: isConnected ? false : 60000,
   })

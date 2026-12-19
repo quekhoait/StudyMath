@@ -191,90 +191,87 @@ def create_app(config_class=Config):
         })
 
     with app.app_context():
-        db.create_all()
-        # Tự động đồng bộ các cột mới trong Model vào Database nếu chưa tồn tại
+        # Tránh kiểm tra từng bảng qua mạng mỗi khi khởi động một worker.
+        from sqlalchemy import inspect
+
+        with db.engine.connect() as conn:
+            tables = set(inspect(conn).get_table_names())
+        if not tables.issuperset(db.metadata.tables):
+            db.create_all()
+
         try:
-            from sqlalchemy import inspect, text
-            inspector = inspect(db.engine)
-            tables = inspector.get_table_names()
-            if 'questions' in tables:
-                q_cols = {c['name'] for c in inspector.get_columns('questions')}
-                if 'solution_image_url' not in q_cols:
-                    with db.engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE questions ADD COLUMN solution_image_url TEXT NULL"))
-                        conn.commit()
-                if 'images_json' not in q_cols:
-                    with db.engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE questions ADD COLUMN images_json TEXT NULL"))
-                        conn.commit()
-            if 'question_options' in tables:
-                opt_cols = {c['name'] for c in inspector.get_columns('question_options')}
-                if 'image_url' not in opt_cols:
-                    with db.engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE question_options ADD COLUMN image_url TEXT NULL"))
-                        conn.commit()
-            if 'users' in tables:
-                u_cols = {c['name'] for c in inspector.get_columns('users')}
-                user_alters = [
-                    ("current_streak", "ALTER TABLE users ADD COLUMN current_streak INTEGER DEFAULT 0"),
-                    ("longest_streak", "ALTER TABLE users ADD COLUMN longest_streak INTEGER DEFAULT 0"),
-                    ("last_study_date", "ALTER TABLE users ADD COLUMN last_study_date DATE NULL"),
-                    ("streak_freezes", "ALTER TABLE users ADD COLUMN streak_freezes INTEGER DEFAULT 0"),
-                    ("last_freeze_used_date", "ALTER TABLE users ADD COLUMN last_freeze_used_date DATE NULL"),
-                    ("ai_provider", "ALTER TABLE users ADD COLUMN ai_provider VARCHAR(50) DEFAULT 'gemini'"),
-                    ("groq_api_key", "ALTER TABLE users ADD COLUMN groq_api_key VARCHAR(255) NULL"),
-                ]
-                for col_name, sql in user_alters:
-                    if col_name not in u_cols:
-                        with db.engine.connect() as conn:
-                            conn.execute(text(sql))
-                            conn.commit()
-            if 'exams' in tables:
-                e_cols = {c['name'] for c in inspector.get_columns('exams')}
-                if 'pdf_url' not in e_cols:
-                    with db.engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE exams ADD COLUMN pdf_url TEXT NULL"))
-                        conn.commit()
-                if 'show_solution_mode' not in e_cols:
-                    with db.engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE exams ADD COLUMN show_solution_mode VARCHAR(50) DEFAULT 'after_submit'"))
-                        conn.commit()
-
-            if 'exam_questions' in tables:
-                exam_question_cols = {column['name'] for column in inspector.get_columns('exam_questions')}
-                if 'section_index' not in exam_question_cols:
-                    with db.engine.begin() as conn:
-                        conn.execute(text("ALTER TABLE exam_questions ADD COLUMN section_index INTEGER NULL"))
-                if 'section_title' not in exam_question_cols:
-                    with db.engine.begin() as conn:
-                        conn.execute(text("ALTER TABLE exam_questions ADD COLUMN section_title VARCHAR(255) NULL"))
-
-            # Tự động bổ sung các Index tối ưu hiệu năng cho CSDL hiện hữu
-            perf_indexes = [
-                ("exams", "idx_exams_creator_status", "CREATE INDEX idx_exams_creator_status ON exams (created_by, status, is_public)"),
-                ("exam_questions", "idx_eq_exam_id", "CREATE INDEX idx_eq_exam_id ON exam_questions (exam_id)"),
-                ("exam_shares", "idx_es_exam_id", "CREATE INDEX idx_es_exam_id ON exam_shares (exam_id)"),
-                ("assignments", "idx_assign_creator", "CREATE INDEX idx_assign_creator ON assignments (created_by)"),
-                ("assignment_targets", "idx_at_assignment_id", "CREATE INDEX idx_at_assignment_id ON assignment_targets (assignment_id)"),
-                ("assignment_targets", "idx_at_target_lookup", "CREATE INDEX idx_at_target_lookup ON assignment_targets (target_type, target_id)"),
-                ("submissions", "idx_sub_assign_status", "CREATE INDEX idx_sub_assign_status ON submissions (assignment_id, status)"),
-                ("submissions", "idx_sub_exam_student", "CREATE INDEX idx_sub_exam_student ON submissions (exam_id, student_id)"),
-                ("submissions", "idx_sub_student_status", "CREATE INDEX idx_sub_student_status ON submissions (student_id, status)"),
-                ("submission_answers", "idx_sa_sub_question", "CREATE INDEX idx_sa_sub_question ON submission_answers (submission_id, question_id)"),
-                ("question_options", "idx_qo_question_id", "CREATE INDEX idx_qo_question_id ON question_options (question_id)"),
-                ("classes", "idx_classes_teacher_id", "CREATE INDEX idx_classes_teacher_id ON classes (teacher_id)"),
-            ]
-            for tbl, idx_name, ddl in perf_indexes:
-                if tbl in tables:
-                    existing_idx = {ix['name'] for ix in inspector.get_indexes(tbl)}
-                    if idx_name not in existing_idx:
-                        try:
-                            with db.engine.connect() as conn:
-                                conn.execute(text(ddl))
-                                conn.commit()
-                        except Exception:
-                            pass
+            _sync_schema()
         except Exception as e:
             print(f"[*] auto_migrate warning: {e}")
 
     return app
+
+
+def _sync_schema():
+    """Đọc cấu trúc theo nhóm và chỉ cập nhật những mục còn thiếu."""
+    from sqlalchemy import inspect, text
+
+    columns = {
+        'questions': {'solution_image_url': 'TEXT NULL', 'images_json': 'TEXT NULL'},
+        'question_options': {'image_url': 'TEXT NULL'},
+        'users': {
+            'current_streak': 'INTEGER DEFAULT 0',
+            'longest_streak': 'INTEGER DEFAULT 0',
+            'last_study_date': 'DATE NULL',
+            'streak_freezes': 'INTEGER DEFAULT 0',
+            'last_freeze_used_date': 'DATE NULL',
+            'ai_provider': "VARCHAR(50) DEFAULT 'gemini'",
+            'groq_api_key': 'VARCHAR(255) NULL',
+        },
+        'exams': {
+            'pdf_url': 'TEXT NULL',
+            'show_solution_mode': "VARCHAR(50) DEFAULT 'after_submit'",
+        },
+        'exam_questions': {'section_index': 'INTEGER NULL', 'section_title': 'VARCHAR(255) NULL'},
+    }
+    indexes = [
+        ('exams', 'idx_exams_creator_status', ('created_by', 'status', 'is_public')),
+        ('exams', 'idx_exams_public_recent', ('is_public', 'status', 'deleted_at', 'created_at', 'id')),
+        ('student_classes', 'idx_student_classes_class', ('class_id', 'student_id')),
+        ('notifications', 'idx_notifications_user_recent', ('user_id', 'created_at')),
+        ('exam_questions', 'idx_eq_exam_id', ('exam_id',)),
+        ('exam_shares', 'idx_es_exam_id', ('exam_id',)),
+        ('assignments', 'idx_assign_creator', ('created_by',)),
+        ('assignment_targets', 'idx_at_assignment_id', ('assignment_id',)),
+        ('assignment_targets', 'idx_at_target_lookup', ('target_type', 'target_id')),
+        ('submissions', 'idx_sub_assign_status', ('assignment_id', 'status')),
+        ('submissions', 'idx_sub_exam_student', ('exam_id', 'student_id')),
+        ('submissions', 'idx_sub_student_status', ('student_id', 'status')),
+        ('submission_answers', 'idx_sa_sub_question', ('submission_id', 'question_id')),
+        ('question_options', 'idx_qo_question_id', ('question_id',)),
+        ('classes', 'idx_classes_teacher_id', ('teacher_id',)),
+    ]
+    with db.engine.connect() as conn:
+        inspector = inspect(conn)
+        existing_columns = inspector.get_multi_columns(filter_names=list(columns))
+        for (_, table), definitions in existing_columns.items():
+            names = {column['name'] for column in definitions}
+            for name, definition in columns[table].items():
+                if name not in names:
+                    conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {definition}'))
+                    conn.commit()
+
+        index_tables = sorted({table for table, _, _ in indexes})
+        existing_indexes = inspector.get_multi_indexes(filter_names=index_tables)
+        for table, name, fields in indexes:
+            existing = existing_indexes.get((None, table), [])
+            if any(
+                index['name'] == name or (
+                    tuple(index['column_names']) == fields
+                    and 'postgresql_where' not in index.get('dialect_options', {})
+                    and 'sqlite_where' not in index.get('dialect_options', {})
+                )
+                for index in existing
+            ):
+                continue
+            try:
+                conn.execute(text(f"CREATE INDEX {name} ON {table} ({', '.join(fields)})"))
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                print(f"[*] auto_migrate index {name}: {exc}")

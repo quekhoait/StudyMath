@@ -1,7 +1,7 @@
 'use client'
 
 import { createObjectiveQuestion, type AutoGradedQuestionType } from '@/components/admin/exams/ObjectiveAnswerEditor'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -67,6 +67,7 @@ export default function AdminClassesPage() {
   const [editingAssignment, setEditingAssignment] = useState<any>(null)
   const [currentStep, setCurrentStep] = useState<number>(1) // 1: Thông tin, 2: Chọn/Tạo đề, 3: Đối tượng, 4: Xác nhận
   const [isSavingAssignment, setIsSavingAssignment] = useState(false)
+  const savingAssignmentRef = useRef(false)
 
   // Bước 1: Thông tin cơ bản
   const [assignTitle, setAssignTitle] = useState('')
@@ -191,7 +192,9 @@ export default function AdminClassesPage() {
           setNewExamFormat('mcq')
         }
 
-        toast.success(res.data?.message || 'Đã quét và soạn xong đề thi!')
+        toast.success(hasMcq
+          ? 'Đã quét PDF. Bạn có thể kiểm tra và sửa đáp án AI gợi ý trước khi giao bài.'
+          : res.data?.message || 'Đã quét và soạn xong đề thi!')
       }
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message || 'Quét đề PDF bằng AI thất bại. Vui lòng kiểm tra lại file.'
@@ -318,7 +321,7 @@ export default function AdminClassesPage() {
   const fetchAvailableExams = async () => {
     try {
       // Lấy danh sách đề thi do giáo viên tự biên soạn
-      const res = await apiClient.get('/exams', { params: { per_page: 100 } })
+      const res = await apiClient.get('/exams', { params: { per_page: 100, view: 'cards' } })
       const list = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
       setAvailableExams(list)
     } catch {
@@ -601,6 +604,8 @@ export default function AdminClassesPage() {
 
   // XÁC NHẬN HOÀN TẤT & GIAO BÀI (BƯỚC 4)
   const handleFinalSubmitAssignment = async () => {
+    if (savingAssignmentRef.current) return
+    savingAssignmentRef.current = true
     try {
       setIsSavingAssignment(true)
       let finalExamId: number | null = null
@@ -718,8 +723,9 @@ export default function AdminClassesPage() {
       fetchClassAssignments(selectedClass.id)
       fetchAvailableExams()
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Giao bài tập thất bại.')
+      toast.error(err.response?.data?.message || (editingAssignment ? 'Không thể lưu thay đổi bài tập.' : 'Giao bài tập thất bại.'))
     } finally {
+      savingAssignmentRef.current = false
       setIsSavingAssignment(false)
     }
   }

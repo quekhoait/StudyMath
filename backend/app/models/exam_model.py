@@ -28,7 +28,11 @@ class Exam(SoftDeleteModel):
     shares = db.relationship('ExamShare', backref='exam', lazy=True, cascade='all, delete-orphan')
     author = db.relationship('User', foreign_keys=[created_by])
 
-    def to_dict(self, include_questions=False, include_correct=False, include_shares=False):
+    @property
+    def results_hidden(self):
+        return self.show_solution_mode == 'never'
+
+    def to_dict(self, include_questions=False, include_correct=False, include_shares=False, *, questions_count=None):
         data = {
             'id': self.id,
             'title': self.title,
@@ -45,7 +49,7 @@ class Exam(SoftDeleteModel):
             'show_solution_mode': self.show_solution_mode or 'after_submit',
             'created_by': self.created_by,
             'author_name': self.author.name if self.author else None,
-            'questions_count': len(self.questions),
+            'questions_count': len(self.questions) if questions_count is None else questions_count,
             'shared_emails': [s.email for s in self.shares] if include_shares else [],
             'created_at': self.created_at.isoformat() if self.created_at else None
         }

@@ -52,9 +52,7 @@ def _is_safe_external_pdf_url(url: str) -> bool:
 @ai_api.route('/chat', methods=['POST'])
 @role_required('student', 'teacher', 'admin')
 def ai_chat():
-    """
-    Hỏi đáp, hướng dẫn giải Toán THCS tương tác trực tiếp với MathBot AI (Gemini).
-    """
+
     data = request.get_json(silent=True) or {}
     api_key, provider = _get_current_user_ai_config()
     if not api_key:

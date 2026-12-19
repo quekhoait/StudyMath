@@ -34,8 +34,6 @@ import {
   Trash2,
   UserPlus,
   UserCheck,
-  Lock,
-  Globe,
   FileCheck,
   CheckSquare,
   Sparkles,
@@ -46,6 +44,7 @@ import {
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
 import { ExamShareDialog } from '@/components/admin/exams/ExamShareDialog'
+import { ExamStatusBadge } from '@/components/admin/exams/ExamStatusBadge'
 import { StudentSubmissionDetailDialog } from '@/components/admin/classes/StudentSubmissionDetailDialog'
 
 export default function SharedAssignmentsPage() {
@@ -94,7 +93,7 @@ export default function SharedAssignmentsPage() {
   const fetchMyExams = async () => {
     try {
       setLoadingMyExams(true)
-      const res = await apiClient.get('/exams', { params: { per_page: 100 } })
+      const res = await apiClient.get('/exams', { params: { per_page: 100, view: 'cards' } })
       const items = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
       setMyExams(items)
       if (items.length > 0 && !selectedExamIdToShare) {
@@ -208,7 +207,7 @@ export default function SharedAssignmentsPage() {
 
   // Thu hồi quyền chia sẻ của một học sinh
   const handleRemoveSharedStudent = async (examId: number, email: string) => {
-    if (!confirm(`Bạn có chắc muốn thu hồi quyền truy cập đề thi của email "${email}"?`)) {
+    if (!confirm(`Gỡ chia sẻ riêng cho ${email}?`)) {
       return
     }
 
@@ -216,7 +215,10 @@ export default function SharedAssignmentsPage() {
       const res = await apiClient.delete(`/exams/${examId}/share`, {
         data: { email },
       })
-      toast.success(res.data?.message || `Đã xóa quyền của học sinh ${email}.`)
+      setSelectedExamForShare((prev: any) =>
+        prev?.id === examId ? { ...prev, shared_emails: res.data.data.shared_emails } : prev
+      )
+      toast.success(`Đã gỡ chia sẻ riêng cho ${email}.`)
       fetchSharedExams()
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Không thể thu hồi quyền.')
@@ -503,15 +505,7 @@ export default function SharedAssignmentsPage() {
                         {exam.questions_count ?? (exam.exam_questions?.length || 0)} câu hỏi
                       </Badge>
 
-                      {exam.is_public ? (
-                        <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 text-[10px]">
-                          <Globe className="h-3 w-3 mr-1 inline" /> Công khai
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30 text-[10px]">
-                          <Lock className="h-3 w-3 mr-1 inline" /> Riêng tư (Chỉ học sinh được giao)
-                        </Badge>
-                      )}
+                      <ExamStatusBadge status={exam.status} />
                     </div>
 
                     <CardTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-neutral-100">

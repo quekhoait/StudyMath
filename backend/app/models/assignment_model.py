@@ -81,6 +81,15 @@ class Submission(BaseModel):
     answers = db.relationship('SubmissionAnswer', backref='submission', lazy=True, cascade='all, delete-orphan')
     grade_obj = db.relationship('Grade', backref='submission', uselist=False, cascade='all, delete-orphan')
 
+    @property
+    def results_hidden(self):
+        if self.exam and self.exam.results_hidden:
+            return True
+        return bool(self.assignment and self.assignment.exam and self.assignment.exam.results_hidden)
+
+    def receipt(self):
+        return {'submission_id': self.id, 'show_solution_mode': 'never'}
+
     def to_dict(self):
         return {
             'id': self.id,

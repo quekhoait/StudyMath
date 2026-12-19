@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
@@ -36,7 +36,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuthStore } from '@/stores/authStore'
 import { authApi } from '@/lib/api/auth'
-import { apiClient } from '@/lib/api/client'
+import { useStudentStats } from '@/hooks/useStudentStats'
 import type { StreakInfo } from '@/components/student/StreakBadgeCard'
 
 export function StudentLayout({ children }: { children: React.ReactNode }) {
@@ -44,23 +44,9 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const { user, logout } = useAuthStore()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [streak, setStreak] = useState<StreakInfo | null>(null)
-
-  useEffect(() => {
-    if (!user) return
-    let cancelled = false
-    apiClient
-      .get('/statistics/streak')
-      .then((res) => {
-        if (!cancelled && res.data?.data) {
-          setStreak(res.data.data)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [user?.id, pathname])
+  const view = pathname === '/dashboard' ? 'summary' : pathname === '/statistics' ? 'full' : 'streak'
+  const { data } = useStudentStats(view)
+  const streak: StreakInfo | undefined = data?.streak
 
   const navItems = [
     { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },

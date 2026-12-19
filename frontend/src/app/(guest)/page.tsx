@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { usePublicExams } from '@/hooks/usePublicExams'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,26 +17,9 @@ import {
   TrendingUp,
   FileCheck,
 } from 'lucide-react'
-import { apiClient } from '@/lib/api/client'
 
 export default function HomePage() {
-  const [sampleExams, setSampleExams] = useState<any[]>([])
-  const [isLoadingExams, setIsLoadingExams] = useState(true)
-
-  useEffect(() => {
-    setIsLoadingExams(true)
-    apiClient.get('/exams?scope=public&per_page=4')
-      .then((res) => {
-        const items = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
-        setSampleExams(items)
-      })
-      .catch(() => {
-        setSampleExams([])
-      })
-      .finally(() => {
-        setIsLoadingExams(false)
-      })
-  }, [])
+  const { data: sampleExams = [], isLoading: isLoadingExams } = usePublicExams(4)
 
   const grades = [
     {

@@ -14,29 +14,35 @@ import {
   Search,
   FileText,
   User,
-  ExternalLink,
   Lock,
   ArrowRight
 } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
 import { useHighlightParam, HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
+import { SharedExamHistory } from './SharedExamHistory'
 
 export default function SharedExamsPage() {
   const [exams, setExams] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [loadError, setLoadError] = useState(false)
   const [search, setSearch] = useState('')
   const highlightId = useHighlightParam(!isLoading)
 
-  const fetchSharedExams = async () => {
+  const fetchSharedExams = async (nextPage = 1) => {
     try {
       setIsLoading(true)
+      setLoadError(false)
       const res = await apiClient.get('/exams', {
-        params: { scope: 'shared' }
+        params: { scope: 'shared', page: nextPage, per_page: 12 }
       })
       const items = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
-      setExams(items)
+      setPage(nextPage)
+      setTotal(res.data?.data?.total ?? items.length)
+      setExams(prev => nextPage === 1 ? items : [...prev, ...items])
     } catch {
-      setExams([])
+      setLoadError(true)
     } finally {
       setIsLoading(false)
     }
@@ -81,7 +87,8 @@ export default function SharedExamsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchSharedExams}
+            onClick={() => fetchSharedExams()}
+            disabled={isLoading}
             className="text-xs h-9 dark:border-neutral-700 dark:text-neutral-200"
           >
             Làm mới
@@ -90,12 +97,13 @@ export default function SharedExamsPage() {
       </div>
 
       {/* Content */}
-      {isLoading ? (
+      {loadError && <p role="alert" className="text-sm text-rose-600">Không thể tải danh sách bài học. Hãy bấm Làm mới để thử lại.</p>}
+      {isLoading && !exams.length ? (
         <div className="py-20 text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-indigo-600 dark:border-orange-500 border-t-transparent mb-3" />
           <p className="text-xs text-slate-500 dark:text-neutral-400">Đang tải danh sách bài học được chia sẻ...</p>
         </div>
-      ) : filteredExams.length === 0 ? (
+      ) : !exams.length && !loadError ? (
         <Card className="border-dashed border-2 border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-none">
           <CardContent className="p-12 text-center space-y-3">
             <div className="h-14 w-14 rounded-2xl bg-indigo-50 dark:bg-orange-500/10 text-indigo-600 dark:text-orange-500 flex items-center justify-center mx-auto">
@@ -150,13 +158,18 @@ export default function SharedExamsPage() {
                     <Clock className="h-3.5 w-3.5 text-amber-500" /> {exam.duration_minutes || 45} phút
                   </span>
                   <span className="flex items-center gap-1">
-                    <Award className="h-3.5 w-3.5 text-blue-500 dark:text-orange-400" /> {exam.questions_count || 10} câu hỏi
+                    <Award className="h-3.5 w-3.5 text-blue-500 dark:text-orange-400" /> {exam.questions_count ?? 0} câu hỏi
                   </span>
                   <span className="flex items-center gap-1">
                     Thang điểm: {exam.total_score || 10}đ
                   </span>
                 </div>
 
+                {exam.history?.[0]?.score != null && (
+                  <p className="text-xs font-semibold text-slate-700 dark:text-neutral-200">
+                    Điểm lần gần nhất · {exam.history[0].score} / {exam.total_score}
+                  </p>
+                )}
                 {exam.pdf_url && (
                   <div className="pt-1">
                     <a
@@ -172,23 +185,27 @@ export default function SharedExamsPage() {
                 )}
               </div>
 
-              <div className="p-4 bg-slate-50 dark:bg-neutral-800/60 border-t border-slate-100 dark:border-neutral-800 flex items-center justify-between">
-                <Badge variant="outline" className="text-[10px] text-indigo-600 dark:text-orange-400 border-indigo-200 dark:border-neutral-700 bg-white dark:bg-neutral-800">
-                  Được chia sẻ riêng
-                </Badge>
+              <div className="p-4 bg-slate-50 dark:bg-neutral-800/60 border-t border-slate-100 dark:border-neutral-800 flex flex-wrap gap-2 items-center justify-between">
+                <SharedExamHistory exam={exam} />
                 <Button
                   asChild
                   size="sm"
                   className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-8 px-4 rounded-xl gap-1 shadow-xs"
                 >
-                  <Link href={`/practice/${exam.id}`}>
-                    Làm bài thi <ArrowRight className="h-3 w-3" />
+                  <Link href={`/practice/${exam.id}?from=shared`}>
+                    {exam.history?.length ? 'Làm lượt mới' : 'Làm bài thi'} <ArrowRight className="h-3 w-3" />
                   </Link>
                 </Button>
               </div>
             </Card>
           ))}
         </div>
+      )}
+      {!filteredExams.length && exams.length > 0 && <p className="text-sm">Không tìm thấy bài học phù hợp trong danh sách đã tải.</p>}
+      {exams.length < total && (
+        <Button variant="outline" className="mx-auto flex" disabled={isLoading} onClick={() => fetchSharedExams(page + 1)}>
+          {isLoading ? 'Đang tải…' : 'Xem thêm bài học'}
+        </Button>
       )}
     </div>
   )

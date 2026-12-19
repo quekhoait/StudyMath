@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { usePublicExams } from '@/hooks/usePublicExams'
+import { useStudentStats } from '@/hooks/useStudentStats'
 import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,47 +22,31 @@ import { useAuthStore } from '@/stores/authStore'
 import { apiClient } from '@/lib/api/client'
 import { StreakBadgeCard } from '@/components/student/StreakBadgeCard'
 
+interface AssignmentSummary {
+  id: number
+  title: string
+  creator_name: string | null
+  due_at: string | null
+  has_submitted: boolean
+}
+
 export default function StudentDashboardPage() {
   const { user } = useAuthStore()
-  const [stats, setStats] = useState<any>({
-    summary: {
-      total_exams_done: 0,
-      total_questions: 0,
-      correct_questions: 0,
-      average_score: 0.0,
-      accuracy_rate: 0.0,
+  const { data: stats = {} } = useStudentStats('summary')
+  const { data: suggestedExams = [], isLoading: loadingExams } = usePublicExams(4)
+  const { data: assignments = [], isLoading: loadingAssignments } = useQuery({
+    queryKey: ['assignments', 'summary', user?.id],
+    enabled: user?.role === 'student',
+    staleTime: 0,
+    queryFn: async (): Promise<AssignmentSummary[]> => {
+      const res = await apiClient.get('/assignments', { params: { view: 'summary' } })
+      return res.data.data.map((item: AssignmentSummary & { creator?: { name: string }, my_submission_status?: string }) => ({
+        ...item,
+        creator_name: item.creator_name ?? item.creator?.name,
+        has_submitted: item.has_submitted ?? ['submitted', 'graded'].includes(item.my_submission_status ?? ''),
+      }))
     },
-    weekly_scores: [],
   })
-
-  const [assignments, setAssignments] = useState<any[]>([])
-  const [suggestedExams, setSuggestedExams] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-
-  useEffect(() => {
-    setIsLoading(true)
-    Promise.allSettled([
-      apiClient.get('/statistics/my'),
-      apiClient.get('/assignments'),
-      apiClient.get('/exams?scope=public&per_page=4'),
-    ]).then(([statsRes, assignRes, examsRes]) => {
-      if (statsRes.status === 'fulfilled' && statsRes.value.data?.data) {
-        setStats(statsRes.value.data.data)
-      }
-      if (assignRes.status === 'fulfilled') {
-        const aData = assignRes.value.data?.data
-        const aList = Array.isArray(aData) ? aData : (aData?.items || [])
-        setAssignments(aList)
-      }
-      if (examsRes.status === 'fulfilled') {
-        const eData = examsRes.value.data?.data
-        const eList = Array.isArray(eData) ? eData : (eData?.items || [])
-        setSuggestedExams(eList)
-      }
-    }).finally(() => {
-      setIsLoading(false)
-    })
-  }, [])
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -146,7 +132,7 @@ export default function StudentDashboardPage() {
             <div className="space-y-1">
               <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">Bài tập cần làm</span>
               <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
-                {assignments.filter((a) => !a.my_submission_status).length}
+                {assignments.filter((a) => !a.has_submitted).length}
               </div>
               <span className="text-[11px] text-slate-400 dark:text-neutral-500">Giáo viên đã giao</span>
             </div>
@@ -171,7 +157,7 @@ export default function StudentDashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {isLoading ? (
+            {loadingAssignments ? (
               <div className="flex items-center justify-center py-8 text-slate-400 text-xs">
                 <Loader2 className="h-4 w-4 animate-spin mr-2" /> Đang tải bài tập...
               </div>
@@ -186,7 +172,7 @@ export default function StudentDashboardPage() {
                   <div className="space-y-1 min-w-0">
                     <h4 className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{item.title}</h4>
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-neutral-400">
-                      <span>Người giao: {item.creator?.name || 'Giáo viên'}</span>
+                      <span>Người giao: {item.creator_name || 'Giáo viên'}</span>
                       {item.due_at && (
                         <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
                           <Clock className="h-3 w-3" /> Hạn: {item.due_at}
@@ -195,12 +181,12 @@ export default function StudentDashboardPage() {
                     </div>
                   </div>
                   <div>
-                    {item.my_submission_status ? (
+                    {item.has_submitted ? (
                       <Badge variant="outline" className="text-[10px] bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30">
                         Đã nộp
                       </Badge>
                     ) : (
-                      <Link href={`/assignments/${item.id}`}>
+                      <Link href={`/assignments?highlight=${item.id}`}>
                         <Button size="sm" className="h-8 text-xs bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white">Làm bài</Button>
                       </Link>
                     )}
@@ -223,7 +209,7 @@ export default function StudentDashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {isLoading ? (
+            {loadingExams ? (
               <div className="flex items-center justify-center py-8 text-slate-400 text-xs">
                 <Loader2 className="h-4 w-4 animate-spin mr-2" /> Đang tải đề thi...
               </div>

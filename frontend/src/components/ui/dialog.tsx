@@ -1,6 +1,6 @@
 import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { X } from "lucide-react"
+import { Loader2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const Dialog = DialogPrimitive.Root
@@ -26,14 +26,40 @@ const DialogOverlay = React.forwardRef<
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
+function DialogProgress({ message }: { message: string }) {
+  const ref = React.useRef<HTMLDialogElement>(null)
+
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!
+    // showModal blocks pointer and keyboard input across the document, including portals.
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={message}
+      onCancel={(event) => event.preventDefault()}
+      className="fixed inset-0 m-auto cursor-wait rounded-xl border bg-background px-6 py-5 text-foreground shadow-xl backdrop:bg-black/50"
+    >
+      <div role="status" className="flex items-center gap-3 text-sm font-medium">
+        <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-indigo-600 dark:text-orange-400" />
+        {message}
+      </div>
+    </dialog>
+  )
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onPointerDownOutside, onInteractOutside, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { busyMessage?: string }
+>(({ className, children, busyMessage, onEscapeKeyDown, onPointerDownOutside, onInteractOutside, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      onEscapeKeyDown={busyMessage ? (event) => event.preventDefault() : onEscapeKeyDown}
       onPointerDownOutside={(e) => {
         // Ngăn chặn đóng Modal khi tương tác với Bàn phím ảo Toán học
         const originalTarget = (e as any).detail?.originalEvent?.target as HTMLElement | null
@@ -49,6 +75,10 @@ const DialogContent = React.forwardRef<
         if (onPointerDownOutside) onPointerDownOutside(e)
       }}
       onInteractOutside={(e) => {
+        if (busyMessage) {
+          e.preventDefault()
+          return
+        }
         // Ngăn chặn đóng Modal khi tương tác với Bàn phím ảo Toán học
         const originalTarget = (e as any).detail?.originalEvent?.target as HTMLElement | null
         const isKeyboard =
@@ -69,6 +99,7 @@ const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
+      {busyMessage && <DialogProgress message={busyMessage} />}
       <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>

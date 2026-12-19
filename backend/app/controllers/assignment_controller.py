@@ -11,7 +11,13 @@ assignment_api = Blueprint('assignment_api', __name__, url_prefix='/api/assignme
 @role_required('admin', 'teacher', 'student')
 def get_assignments():
     user = get_current_user()
-    result = assignment_service.get_assignments(user.id)
+    view = request.args.get('view')
+    if view == 'summary' and user.role == 'student':
+        result = assignment_service.get_student_assignment_summary(user.id)
+    elif view == 'cards' and user.role == 'student':
+        result = assignment_service.get_student_assignment_cards(user.id)
+    else:
+        result = assignment_service.get_assignments(user.id, cards=view == 'cards')
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy danh sách bài tập thành công.',

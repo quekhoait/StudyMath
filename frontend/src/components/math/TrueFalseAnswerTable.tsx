@@ -10,13 +10,15 @@ export function TrueFalseAnswerTable({ questionId, options, answers, onChange, d
   questionId: number
   options: TrueFalseOption[]
   answers?: Record<string, boolean>
-  onChange: (label: string, value: boolean) => void
+  onChange?: (label: string, value: boolean) => void
   disabled?: boolean
   showKey?: boolean
 }) {
   return (
     <div className="space-y-2">
-      <p className="text-sm text-slate-600 dark:text-neutral-300">Chọn Đúng hoặc Sai cho từng nhận định.</p>
+      <p className="text-sm text-slate-600 dark:text-neutral-300">
+        {disabled ? 'Câu trả lời của bạn' : 'Chọn Đúng hoặc Sai cho từng nhận định.'}
+      </p>
       <div className="overflow-hidden rounded-xl border">
         <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem] bg-slate-50 p-3 text-center text-xs font-semibold dark:bg-neutral-800 sm:grid-cols-[minmax(0,1fr)_4rem_4rem]">
           <span className="text-left">Nhận định</span>
@@ -42,7 +44,7 @@ export function TrueFalseAnswerTable({ questionId, options, answers, onChange, d
                   aria-label={`${option.label.toLowerCase()}) ${value ? 'Đúng' : 'Sai'}`}
                   checked={answers?.[option.label] === value}
                   disabled={disabled}
-                  onChange={() => onChange(option.label, value)}
+                  onChange={() => onChange?.(option.label, value)}
                   className="h-5 w-5 accent-blue-600 dark:accent-orange-500"
                 />
               </label>

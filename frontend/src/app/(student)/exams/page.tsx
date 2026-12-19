@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -9,43 +9,14 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Search, Clock, Award, BookOpen, Filter, FileText, CheckCircle2 } from 'lucide-react'
-import { apiClient } from '@/lib/api/client'
+import { usePublicExams } from '@/hooks/usePublicExams'
 
 export default function ExamsPage() {
   const [grade, setGrade] = useState<string>('all')
   const [difficulty, setDifficulty] = useState<string>('all')
   const [search, setSearch] = useState('')
-  const [exams, setExams] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-
-  const fetchExams = async () => {
-    try {
-      setIsLoading(true)
-      const params: any = { scope: 'public' }
-      if (grade !== 'all') params.grade = grade
-      if (difficulty !== 'all') params.difficulty = difficulty
-      if (search) params.search = search
-
-      const res = await apiClient.get('/exams', { params })
-      const items = res.data?.data?.items || (Array.isArray(res.data?.data) ? res.data.data : [])
-      setExams(items)
-    } catch {
-      setExams([])
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchExams()
-  }, [grade, difficulty])
-
-  const filteredExams = exams.filter((exam) => {
-    const matchGrade = grade === 'all' || String(exam.grade) === grade
-    const matchDiff = difficulty === 'all' || exam.difficulty === difficulty
-    const matchSearch = !search || exam.title.toLowerCase().includes(search.toLowerCase())
-    return matchGrade && matchDiff && matchSearch
-  })
+  const { data: exams = [], isLoading } = usePublicExams(10, grade, difficulty)
+  const filteredExams = exams.filter((exam) => exam.title.toLowerCase().includes(search.toLowerCase()))
 
   const getDifficultyBadge = (diff: string) => {
     switch (diff) {
@@ -111,7 +82,9 @@ export default function ExamsPage() {
       </div>
 
       {/* Exams Grid */}
-      {filteredExams.length === 0 ? (
+      {isLoading ? (
+        <p className="text-center py-16 text-sm text-slate-500">Đang tải đề thi...</p>
+      ) : filteredExams.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-2xl p-8 space-y-3">
           <BookOpen className="h-10 w-10 mx-auto text-slate-300 dark:text-neutral-600" />
           <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-200">Không tìm thấy đề thi nào</h3>
@@ -148,7 +121,7 @@ export default function ExamsPage() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <BookOpen className="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" />{' '}
-                    {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0))
+                    {exam.type === 'pdf' || (exam.has_pdf && !exam.questions_count)
                       ? 'Tệp PDF'
                       : `${exam.questions_count || 20} câu`}
                   </span>
@@ -157,7 +130,7 @@ export default function ExamsPage() {
                   </span>
                 </div>
 
-                {exam.type === 'pdf' || (exam.pdf_url && (!exam.questions_count || exam.questions_count === 0)) ? (
+                {exam.type === 'pdf' || (exam.has_pdf && !exam.questions_count) ? (
                   <Link href={`/practice/${exam.id}`} className="block">
                     <Button className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs h-9 font-medium rounded-xl gap-2">
                       <FileText className="h-4 w-4" /> Xem đề thi (PDF)

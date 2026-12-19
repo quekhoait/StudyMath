@@ -1,33 +1,140 @@
 from datetime import datetime
 from collections import defaultdict
 from typing import Optional
-from sqlalchemy import or_
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload, load_only, selectinload
 from app.models.base_model import db
 from app.models.assignment_model import Assignment, AssignmentTarget, Submission, SubmissionAnswer, Grade
 from app.models.exam_model import Exam, ExamQuestion
 from app.models.question_model import Question
 from app.models.user_model import User, SchoolClass, class_students
 from app.repositories import assignment_repo, user_repo
-from app.services.question_answers import OBJECTIVE_TYPES, answer_key, display_answer, grade_answer, objective_exam_score
+from app.services.question_answers import answer_key, display_answer, grade_answer, objective_exam_score
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
 
-def get_assignments(user_id: int) -> list:
-    user = user_repo.get_by_id(user_id)
+def _student_assignment_ids(user_id: int):
+    class_ids = select(class_students.c.class_id).where(class_students.c.student_id == user_id)
+    return select(AssignmentTarget.assignment_id).where(or_(
+        (AssignmentTarget.target_type == 'class') & AssignmentTarget.target_id.in_(class_ids),
+        (AssignmentTarget.target_type == 'student') & (AssignmentTarget.target_id == user_id),
+    ))
+
+
+def get_student_assignment_summary(user_id: int) -> list:
+    submitted = (
+        select(Submission.id)
+        .where(
+            Submission.student_id == user_id,
+            Submission.assignment_id == Assignment.id,
+            Submission.status.in_(('submitted', 'graded')),
+        ).exists()
+    )
+    rows = (
+        db.session.query(Assignment.id, Assignment.title, Assignment.due_at, User.name, submitted)
+        .outerjoin(User, Assignment.created_by == User.id)
+        .filter(Assignment.id.in_(_student_assignment_ids(user_id)))
+        .order_by(Assignment.due_at, Assignment.id)
+    )
+    return [
+        {
+            'id': assignment_id, 'title': title, 'creator_name': name,
+            'due_at': due_at.strftime('%Y-%m-%d %H:%M') if due_at else None,
+            'has_submitted': has_submitted,
+        }
+        for assignment_id, title, due_at, name, has_submitted in rows
+    ]
+
+
+def get_student_assignment_cards(user_id: int) -> list:
+    class_id = (
+        select(AssignmentTarget.target_id)
+        .where(AssignmentTarget.assignment_id == Assignment.id, AssignmentTarget.target_type == 'class')
+        .order_by(AssignmentTarget.id).limit(1).scalar_subquery()
+    )
+    submission_id = (
+        select(func.max(Submission.id))
+        .where(Submission.assignment_id == Assignment.id, Submission.student_id == user_id)
+        .correlate(Assignment).scalar_subquery()
+    )
+    question_count = (
+        select(func.count()).select_from(ExamQuestion)
+        .where(ExamQuestion.exam_id == Assignment.exam_id).scalar_subquery()
+    )
+    rows = (
+        db.session.query(Assignment, SchoolClass.id, SchoolClass.name, question_count, Submission)
+        .select_from(Assignment)
+        .outerjoin(SchoolClass, SchoolClass.id == class_id)
+        .outerjoin(Submission, Submission.id == submission_id)
+        .options(
+            joinedload(Assignment.creator).load_only(User.name),
+            joinedload(Assignment.exam).load_only(Exam.pdf_url, Exam.show_solution_mode),
+            joinedload(Submission.exam).load_only(Exam.show_solution_mode),
+            joinedload(Submission.grade_obj),
+            selectinload(Submission.answers).load_only(
+                SubmissionAnswer.submission_id, SubmissionAnswer.question_id, SubmissionAnswer.answer,
+            ),
+        )
+        .filter(Assignment.id.in_(_student_assignment_ids(user_id)))
+        .order_by(Assignment.due_at, Assignment.id)
+    )
+    cards = []
+    for assignment, cid, name, count, sub in rows:
+        exam = assignment.exam
+        hidden = bool(exam and exam.results_hidden) or bool(sub and sub.exam and sub.exam.results_hidden)
+        cards.append({
+            'id': assignment.id,
+            'title': assignment.title,
+            'description': assignment.description,
+            'creator': {'name': assignment.creator.name} if assignment.creator else None,
+            'pdf_url': assignment.pdf_url,
+            'due_at': assignment.due_at.strftime('%Y-%m-%d %H:%M') if assignment.due_at else None,
+            'class_id': cid,
+            'class_name': name,
+            'is_class': cid is not None,
+            'results_hidden': hidden,
+            'exam': {'id': exam.id, 'pdf_url': exam.pdf_url, 'questions_count': count} if exam else None,
+            'my_submission': {
+                'id': sub.id,
+                'status': sub.status,
+                'submitted_at': sub.submitted_at.strftime('%Y-%m-%d %H:%M') if sub.submitted_at else None,
+                'score': sub.score if sub.status == 'graded' and not hidden else None,
+                'grade': sub.grade_obj.to_dict() if sub.grade_obj and not hidden else None,
+                'file_url': sub.file_url,
+                'answers': {a.question_id: a.answer for a in sub.answers} if sub.status != 'graded' else {},
+            } if sub else None,
+        })
+    return cards
+
+
+def get_assignments(user_id: int, *, cards: bool = False) -> list:
+    user = db.session.get(User, user_id)
     if not user:
         raise AppException(ErrorCode.USER_NOT_FOUND)
 
     eager_opts = (
-        joinedload(Assignment.creator),
+        joinedload(Assignment.creator).load_only(User.name),
         selectinload(Assignment.targets),
-        selectinload(Assignment.submissions),
-        joinedload(Assignment.exam)
-        .selectinload(Exam.questions)
-        .joinedload(ExamQuestion.question)
-        .selectinload(Question.options),
+        joinedload(Assignment.exam).joinedload(Exam.author).load_only(User.name),
     )
+    questions = joinedload(Assignment.exam).selectinload(Exam.questions)
+    if cards:
+        eager_opts += (questions.load_only(ExamQuestion.exam_id),)
+    else:
+        eager_opts += (questions.joinedload(ExamQuestion.question).selectinload(Question.options),)
+
+    if user.role in ('admin', 'teacher'):
+        submissions = selectinload(Assignment.submissions)
+        if cards:
+            submissions = submissions.defer(Submission.file_url)
+        else:
+            eager_opts += (joinedload(Assignment.exam).selectinload(Exam.shares),)
+        eager_opts += (submissions,)
+    else:
+        eager_opts += (selectinload(Assignment.submissions).load_only(
+            Submission.assignment_id, Submission.student_id, Submission.status,
+        ),)
 
     if user.role == 'admin':
         assignments = Assignment.query.options(*eager_opts).order_by(Assignment.created_at.desc()).all()
@@ -39,25 +146,15 @@ def get_assignments(user_id: int) -> list:
             .all()
         )
     else:
-        student_class_ids = [c.id for c in user.classes]
         assignments = (
             Assignment.query.options(*eager_opts)
-            .join(AssignmentTarget, Assignment.id == AssignmentTarget.assignment_id)
-            .filter(
-                or_(
-                    (AssignmentTarget.target_type == 'class') & (AssignmentTarget.target_id.in_(student_class_ids if student_class_ids else [-1])),
-                    (AssignmentTarget.target_type == 'student') & (AssignmentTarget.target_id == user.id)
-                )
-            )
-            .distinct()
+            .filter(Assignment.id.in_(_student_assignment_ids(user.id)))
             .order_by(Assignment.due_at.asc())
             .all()
         )
 
     if not assignments:
         return []
-
-    assignment_ids = [a.id for a in assignments]
 
     # Batch load tất cả lớp học & học sinh liên quan thay vì N+1 queries trong vòng lặp
     referenced_class_ids = set()
@@ -69,6 +166,8 @@ def get_assignments(user_id: int) -> list:
             elif t.target_type == 'student':
                 referenced_student_ids.add(t.target_id)
 
+    student_fields = [User.id] if user.role == 'student' else [User.id, User.name, User.email, User.avatar]
+    student_user_map = {}
     class_map = {}
     class_students_map = defaultdict(list)
     if referenced_class_ids:
@@ -76,32 +175,31 @@ def get_assignments(user_id: int) -> list:
             class_map[cls.id] = cls
         sc_rows = (
             db.session.query(class_students.c.class_id, User)
+            .options(load_only(*student_fields))
             .join(User, User.id == class_students.c.student_id)
             .filter(class_students.c.class_id.in_(referenced_class_ids))
             .all()
         )
         for cid, st_user in sc_rows:
             class_students_map[cid].append(st_user)
+            student_user_map[st_user.id] = st_user
 
-    # Batch load toàn bộ Submissions kèm Grade & Answers trong 1 query
-    all_subs = (
-        Submission.query
-        .options(
-            joinedload(Submission.student),
+    # Chỉ lấy đáp án và nhận xét của chính học sinh đang xem.
+    own_ids = []
+    for assignment in assignments:
+        for sub in assignment.submissions:
+            referenced_student_ids.add(sub.student_id)
+            if user.role == 'student' and sub.student_id == user.id:
+                own_ids.append(sub.id)
+    if own_ids:
+        Submission.query.options(
             joinedload(Submission.grade_obj),
             selectinload(Submission.answers),
-        )
-        .filter(Submission.assignment_id.in_(assignment_ids))
-        .all()
-    )
-    subs_by_assignment = defaultdict(dict)
-    for sub in all_subs:
-        subs_by_assignment[sub.assignment_id][sub.student_id] = sub
-        referenced_student_ids.add(sub.student_id)
+        ).filter(Submission.id.in_(own_ids)).all()
 
-    student_user_map = {}
+    referenced_student_ids.difference_update(student_user_map)
     if referenced_student_ids:
-        for st in User.query.filter(User.id.in_(referenced_student_ids)).all():
+        for st in User.query.options(load_only(*student_fields)).filter(User.id.in_(referenced_student_ids)):
             student_user_map[st.id] = st
 
     result = []
@@ -129,7 +227,7 @@ def get_assignments(user_id: int) -> list:
                 if t.target_id in student_user_map
             ]
 
-        sub_map = subs_by_assignment.get(a.id, {})
+        sub_map = {sub.student_id: sub for sub in a.submissions}
         if not target_students and sub_map:
             target_students = [
                 student_user_map[sid]
@@ -154,7 +252,7 @@ def get_assignments(user_id: int) -> list:
                     'score': sub.score if sub else None,
                     'submitted_at': sub.submitted_at.strftime('%Y-%m-%d %H:%M') if (sub and sub.submitted_at) else None,
                     'is_late': sub.is_late if sub else False,
-                    'file_url': sub.file_url if sub else None
+                    'file_url': sub.file_url if sub and not cards else None
                 })
             else:
                 students_list.append({'id': s.id, 'has_submitted': has_sub})
@@ -166,7 +264,7 @@ def get_assignments(user_id: int) -> list:
         a_dict['submitted_count'] = sum(1 for s in students_list if s['has_submitted'])
         a_dict['total_assigned'] = len(students_list)
 
-        if a.exam:
+        if a.exam and not cards:
             can_see_correct = user.role in ['admin', 'teacher']
             a_dict['exam'] = a.exam.to_dict(
                 include_questions=True,
@@ -176,12 +274,18 @@ def get_assignments(user_id: int) -> list:
 
         if user.role == 'student':
             my_sub = sub_map.get(user.id)
+            a_dict['results_hidden'] = bool(a.exam and a.exam.results_hidden) or bool(my_sub and my_sub.results_hidden)
             if my_sub:
                 sub_dict = my_sub.to_dict()
-                if my_sub.grade_obj:
+                if a_dict['results_hidden']:
+                    sub_dict['score'] = None
+                    sub_dict['grade'] = None
+                    sub_dict['feedback'] = None
+                elif my_sub.grade_obj:
                     sub_dict['feedback'] = my_sub.grade_obj.feedback
                     sub_dict['graded_at'] = my_sub.grade_obj.graded_at.strftime('%Y-%m-%d %H:%M') if my_sub.grade_obj.graded_at else None
-                sub_dict['answers'] = {sa.question_id: sa.answer for sa in my_sub.answers}
+                if not a_dict['results_hidden'] or my_sub.status != 'graded':
+                    sub_dict['answers'] = {sa.question_id: sa.answer for sa in my_sub.answers}
 
                 if my_sub.status != 'graded':
                     sub_dict['score'] = None
@@ -475,8 +579,7 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
 
     # Nếu bài tập có đề thi trắc nghiệm và học sinh gửi câu trả lời
     answers_map = data.get('answers')
-    if answers_map and assignment.exam and assignment.exam.questions:
-        correct_count = 0
+    if isinstance(answers_map, dict) and assignment.exam and assignment.exam.questions:
         earned_points = 0.0
         existing_ans_map = {
             sa.question_id: sa
@@ -488,7 +591,6 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
                 continue
             answer = answers_map.get(str(q.id), answers_map.get(q.id))
             user_ans, is_correct, fraction = grade_answer(q, answer)
-            correct_count += int(is_correct)
             question_score = eq.score * fraction
             earned_points += question_score
 
@@ -507,7 +609,7 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
                 ans_record.is_correct = is_correct
                 ans_record.score = question_score
 
-        sub.score = objective_exam_score(assignment.exam, correct_count, earned_points)
+        sub.score = objective_exam_score(assignment.exam, earned_points)
         sub.status = 'submitted'
 
     db.session.commit()
@@ -529,7 +631,7 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
             class_target = next((t for t in assignment.targets if t.target_type == 'class'), None)
             if class_target:
                 school_class = SchoolClass.query.get(class_target.target_id)
-                total_students = school_class.students.count() if (school_class and hasattr(school_class, 'students')) else 0
+                total_students = db.session.query(class_students).filter_by(class_id=class_target.target_id).count()
                 class_name = school_class.name if school_class else f"Lớp #{class_target.target_id}"
 
                 submitted_count = Submission.query.filter_by(assignment_id=assignment.id).filter(
@@ -579,6 +681,8 @@ def submit_assignment(assignment_id: int, user_id: int, data: dict) -> dict:
     except Exception as e:
         print(f"[WebSocket] Lỗi khi gửi thông báo nộp bài tới giáo viên: {e}")
 
+    if student.role == 'student' and sub.results_hidden:
+        return sub.receipt()
     res_dict = sub.to_dict()
     if sub.status != 'graded':
         res_dict['score'] = None
@@ -618,6 +722,9 @@ def grade_submission(data: dict, grader_id: int) -> dict:
     sub.score = raw_score
     sub.status = 'graded'
     db.session.commit()
+
+    if sub.results_hidden:
+        return grade.to_dict()
 
     # Gửi thông báo WebSocket tới học sinh khi giáo viên chấm bài
     try:
@@ -672,6 +779,8 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
     if current_user.role == 'student':
         if sub.student_id != current_user.id:
             raise AppException("Bạn không có quyền xem bài làm của học sinh khác.", status_code=403)
+        if sub.results_hidden:
+            raise AppException("Giáo viên chưa cho phép xem kết quả bài làm này.", status_code=403)
     elif current_user.role == 'teacher':
         if not _can_teacher_manage_submission(sub, current_user):
             raise AppException("Bạn không có quyền xem bài nộp thuộc lớp/đề thi của giáo viên khác.", status_code=403)
@@ -689,8 +798,8 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
             sa = sub_answers.get(q.id)
 
             student_answer = display_answer(q, sa.answer) if sa else None
-            is_correct = sa.is_correct if sa else False
-            score = sa.score if sa else 0.0
+            is_correct = sa.is_correct if sa else None
+            score = sa.score if sa else None
 
             options_data = []
             for opt in q.options if q.type != 'short_answer' else []:
@@ -750,31 +859,27 @@ def get_submission_detail(submission_id: int, current_user: User) -> dict:
             })
 
     is_student_ungraded = (current_user.role == 'student' and sub.status != 'graded')
-    hide_solution_never = (current_user.role == 'student' and exam and exam.show_solution_mode == 'never')
 
     if is_student_ungraded:
+        # Đề luyện có tự luận vẫn ở trạng thái submitted sau khi chấm trắc nghiệm.
+        # Bài tập lớp còn được phép sửa trong khi chờ giáo viên chấm.
+        show_auto_graded = (
+            sub.status == 'submitted'
+            and sub.assignment_id is None
+            and exam is not None
+            and (exam.show_solution_mode or 'after_submit') in ('during', 'after_submit')
+        )
         for qr in questions_review:
+            qr['feedback'] = None
+            if show_auto_graded and qr['type'] != 'essay' and qr['is_correct'] is not None:
+                continue
             qr['is_correct'] = None
             qr['correct_answer'] = None
             qr['solution'] = None
             qr['solution_image_url'] = None
             qr['score'] = None
             for opt in qr.get('options', []):
-                if qr['type'] in OBJECTIVE_TYPES:
-                    opt.pop('is_correct', None)
-                else:
-                    opt['is_correct'] = False
-    elif hide_solution_never:
-        # Chế độ "Không hiển thị đáp án" (never): chỉ cho biết điểm tổng, tuyệt đối ẩn đáp án đúng & lời giải
-        for qr in questions_review:
-            qr['correct_answer'] = None
-            qr['solution'] = None
-            qr['solution_image_url'] = None
-            for opt in qr.get('options', []):
-                if qr['type'] in OBJECTIVE_TYPES:
-                    opt.pop('is_correct', None)
-                else:
-                    opt['is_correct'] = False
+                opt.pop('is_correct', None)
 
     total_mcq = len(questions_review)
     correct_mcq = sum(1 for q in questions_review if q.get('is_correct') is True)

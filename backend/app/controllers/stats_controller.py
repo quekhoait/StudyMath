@@ -1,4 +1,4 @@
-from flask import Blueprint
+from flask import Blueprint, request
 from app.services import stats_service
 from app.utils.auth_helpers import role_required, get_current_user
 from app.utils.json import NewPackage, StatusResponse
@@ -24,7 +24,7 @@ def get_my_streak():
 @role_required('student', 'teacher', 'admin')
 def get_my_stats():
     user = get_current_user()
-    result = stats_service.get_student_stats(user.id)
+    result = stats_service.get_student_stats(user.id, summary_only=request.args.get('view') == 'summary')
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy thống kê học tập thành công.',

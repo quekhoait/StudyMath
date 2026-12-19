@@ -392,6 +392,14 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
         if mode == 'sections':
             prompt = self._ordered_pdf_prompt(section_types)
 
+        prompt += (
+            "\nĐối chiếu bảng đáp án theo đúng phần, số câu và thứ tự lựa chọn. "
+            "Nếu PDF thiếu đáp án, tự giải từng câu và kiểm tra lại kết quả, đơn vị và từng nhận định. "
+            "Điền sẵn đáp án đề xuất vào options bằng is_correct dạng boolean và ghi lời giải vào solution. "
+            "Nếu thiếu dữ kiện hoặc đáp án mâu thuẫn với lời giải, để trống gợi ý cho giáo viên kiểm tra "
+            "(is_correct: null cho lựa chọn chưa xác định, content rỗng cho đáp án ngắn chưa biết)."
+        )
+
         if self.provider == 'groq':
             raw_text = self._scan_pdf_with_groq(raw_b64, prompt)
         else:
@@ -566,7 +574,27 @@ CHÚ Ý QUAN TRỌNG VỀ ĐỊNH DẠNG:
         elif mode == 'essay':
             mcq_questions = []
 
-        # Chuẩn hóa dữ liệu trả về
+        for question in mcq_questions:
+            options = question.get('options') if isinstance(question, dict) else None
+            if not isinstance(options, list) or any(not isinstance(opt, dict) for opt in options):
+                raise AppException('AI trả về danh sách lựa chọn không hợp lệ. Vui lòng quét lại.', status_code=422)
+            if question.get('type') == 'short_answer' and not options:
+                options.append({'label': 'A', 'content': '', 'is_correct': True})
+            for option in options:
+                value = option.get('is_correct')
+                if isinstance(value, str):
+                    value = {'true': True, 'false': False}.get(value.strip().lower())
+                option['is_correct'] = value if type(value) is bool else None
+                if question.get('type') == 'short_answer':
+                    option['is_correct'] = True
+            if question.get('type', 'single') in ('single', 'true_false'):
+                if sum(opt['is_correct'] is True for opt in options) == 1:
+                    for opt in options:
+                        opt['is_correct'] = opt['is_correct'] is True
+                else:
+                    for opt in options:
+                        opt['is_correct'] = None
+
         return {
             "title": data.get("title") or "Đề thi trích xuất từ PDF",
             "grade": int(data.get("grade") or 9),

@@ -331,6 +331,7 @@ export function CreateEditExamDialog({
         )}
       <Dialog open={open} onOpenChange={onOpenChange} modal={false}>
         <DialogContent
+        busyMessage={isSubmitting ? (editingExamId ? 'Đang lưu thay đổi đề thi…' : 'Đang tạo đề thi…') : undefined}
         className="z-[51] sm:max-w-[min(92vw,64rem)] max-h-[94dvh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100"
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
@@ -613,7 +614,7 @@ export function CreateEditExamDialog({
                   }`}
                 >
                   <p className="font-semibold text-slate-900 dark:text-neutral-100">3. Không hiển thị đáp án</p>
-                  <p className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">Chỉ biết điểm số, tuyệt đối giấu đáp án</p>
+                  <p className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">Nộp xong sẽ thoát bài. Học sinh chỉ thấy thông báo nộp thành công.</p>
                 </button>
               </div>
             </div>

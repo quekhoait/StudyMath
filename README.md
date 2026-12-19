@@ -11,7 +11,7 @@ MathMaster là website học tập và luyện thi môn Toán cấp 2 (lớp 6, 
 - **Backend**: **Python 3.12 + Flask** (RESTful API, Flask-SQLAlchemy, Flask-JWT-Extended, Flask-CORS)
 - **Frontend**: **React + TypeScript + Tailwind CSS + shadcn/ui + KaTeX**
 - **AI Engine**: **Google Gemini 1.5** (Tìm kiếm, trích xuất, phân loại câu hỏi và Trợ lý giải Toán MathBot)
-- **Database**: SQLite (chạy ngay lập tức không cần cài database server) hoặc PostgreSQL
+- **Database**: Supabase PostgreSQL hoặc SQLite khi chạy cục bộ
 
 ---
 
@@ -29,8 +29,17 @@ pip install -r requirements.txt
 python run.py
 ```
 
-* Backend tự động tạo cơ sở dữ liệu `mathmaster.db` và nạp sẵn toàn bộ dữ liệu mẫu (Admin, Giáo viên, Học sinh, Đề thi, Câu hỏi Toán).
+* Khi không có cấu hình cơ sở dữ liệu, backend dùng SQLite tại `backend/instance/mathmaster.db`.
+* Backend tự tạo các bảng còn thiếu khi khởi động.
 * API chạy tại: **`http://127.0.0.1:8000/api`**
+
+### Kết nối Supabase
+
+Trong Supabase Dashboard, mở **Connect → Session pooler** (cổng `5432`) và đặt URI PostgreSQL vào `DATABASE_URL` trong `backend/.env` hoặc biến môi trường của dịch vụ Flask. Kiểu kết nối này dùng được trên mạng IPv4. Nếu mật khẩu chứa ký tự đặc biệt, mã hoá phần mật khẩu theo chuẩn URL. Backend mặc định dùng `sslmode=require` với endpoint Supabase và giữ nguyên `sslmode` bạn đặt trong URL. [Tài liệu kết nối PostgreSQL của Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+Với project dành riêng cho MathMaster, tắt **Enable Data API** trước khi tạo hoặc nhập bảng vì frontend truy cập dữ liệu qua Flask. [Tài liệu bảo mật Data API](https://supabase.com/docs/guides/api/securing-your-api#disable-the-data-api)
+
+Khi chuyển dữ liệu từ Aiven PostgreSQL, dừng các tiến trình ghi vào Aiven, dùng `pg_dump` để xuất schema và dữ liệu rồi dùng `pg_restore --single-transaction --no-owner --no-privileges` để nhập vào project Supabase đích chưa có bảng MathMaster. Sau khi đối chiếu số bản ghi và kiểm tra đăng nhập, đổi `DATABASE_URL` của dịch vụ Flask sang Supabase và giữ bản sao lưu Aiven để có thể khôi phục. [Hướng dẫn chuyển PostgreSQL sang Supabase](https://supabase.com/kb/guides/migrate-from-postgres)
 
 ---
 

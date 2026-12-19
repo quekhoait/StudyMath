@@ -1,6 +1,8 @@
 'use client'
 
 import { Fragment, useState, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useAuthStore } from '@/stores/authStore'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -46,10 +48,24 @@ import { useHighlightParam, HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightPar
 type AssignmentAnswer = string | Record<string, boolean>
 
 export default function StudentAssignmentsPage() {
-  const [assignments, setAssignments] = useState<any[]>([])
-  const [classes, setClasses] = useState<any[]>([])
+  const userId = useAuthStore((state) => state.user?.id)
+  const { data: assignments = [], isLoading, isError, refetch: reloadAssignments } = useQuery({
+    queryKey: ['assignments', 'cards', userId],
+    enabled: !!userId,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async (): Promise<any[]> => {
+      const res = await apiClient.get('/assignments', { params: { view: 'cards' } })
+      return res.data.data
+    },
+  })
+  const { data: classes = [] } = useQuery({
+    queryKey: ['classes', 'student', userId],
+    enabled: !!userId,
+    staleTime: 30_000,
+    queryFn: async (): Promise<any[]> => (await apiClient.get('/classes')).data.data,
+  })
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all')
-  const [isLoading, setIsLoading] = useState(true)
   const highlightId = useHighlightParam(!isLoading)
 
   // Dialogs
@@ -69,29 +85,9 @@ export default function StudentAssignmentsPage() {
   const [reviewData, setReviewData] = useState<any>(null)
   const [isLoadingReview, setIsLoadingReview] = useState(false)
 
-  const loadData = async () => {
-    try {
-      setIsLoading(true)
-      const [resAssignments, resClasses] = await Promise.all([
-        apiClient.get('/assignments'),
-        apiClient.get('/classes').catch(() => ({ data: { data: [] } })),
-      ])
-
-      const aList = resAssignments.data?.data || []
-      const cList = resClasses.data?.data || []
-
-      setAssignments(aList)
-      setClasses(cList)
-    } catch {
-      toast.error('Không thể tải danh sách bài tập.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   useEffect(() => {
-    loadData()
-  }, [])
+    if (isError) toast.error('Không thể tải danh sách bài tập.')
+  }, [isError])
 
   // Filter assignments based on tab selection
   const filteredAssignments = assignments.filter((item) => {
@@ -111,6 +107,7 @@ export default function StudentAssignmentsPage() {
 
   // Handle Essay / PDF Submit & Update
   const handleSubmitEssay = async () => {
+    if (isSubmitting) return
     if (!fileUrl && !solutionText.trim()) {
       toast.error('Vui lòng tải lên ảnh chụp bài làm / file PDF hoặc nhập lời giải!')
       return
@@ -118,18 +115,13 @@ export default function StudentAssignmentsPage() {
 
     try {
       setIsSubmitting(true)
-      const isUpdating = activeAssignment.my_submission?.status === 'submitted'
       await apiClient.post(`/assignments/${activeAssignment.id}/submit`, {
         file_url: fileUrl,
         content: solutionText.trim(),
       })
-      toast.success(
-        isUpdating
-          ? 'Đã cập nhật bài nộp thành công! Bài làm đang chờ giáo viên chấm điểm.'
-          : 'Đã nộp bài tập thành công! Bài làm đang chờ giáo viên chấm điểm.'
-      )
+      toast.success('Đã nộp bài thành công!')
       setSubmitEssayModalOpen(false)
-      loadData()
+      void reloadAssignments()
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Nộp bài thất bại.')
     } finally {
@@ -137,34 +129,50 @@ export default function StudentAssignmentsPage() {
     }
   }
 
-  // Open MCQ Modal (cho phép làm mới hoặc sửa lại đáp án)
+  const [assignmentQuestions, setAssignmentQuestions] = useState<any[]>([])
   const openMcqModal = (assignment: any) => {
     setActiveAssignment(assignment)
-    // Nếu học sinh đã nộp trước đó và đang chờ chấm, load lại các câu trả lời cũ
-    const prevAnswers: Record<number, AssignmentAnswer> = {}
-    for (const item of assignment.exam?.questions || []) {
-      const question = item.question || item
-      const saved = assignment.my_submission?.answers?.[question.id]
-      if (typeof saved !== 'string') continue
-
-      if (question.type === 'true_false_group') {
-        try {
-          const values = JSON.parse(saved)
-          if (values && typeof values === 'object' && !Array.isArray(values)) {
-            prevAnswers[question.id] = values
-          }
-        } catch {
-          // Older submissions may have no saved answer for this question.
-        }
-      } else {
-        prevAnswers[question.id] = saved
-      }
-    }
-    setMcqAnswers(prevAnswers)
+    setAssignmentQuestions([])
+    setMcqAnswers({})
     setSubmitMcqModalOpen(true)
   }
 
-  const assignmentQuestions = activeAssignment?.exam?.questions || []
+  useEffect(() => {
+    if (!submitMcqModalOpen || !activeAssignment) return
+    const controller = new AbortController()
+    const { signal } = controller
+    apiClient.get(`/exams/${activeAssignment.exam.id}`, { signal }).then((res) => {
+      if (signal.aborted) return
+      const questions = res.data.data.questions
+      if (!questions?.length) throw new Error('Đề thi chưa có câu hỏi.')
+      const prevAnswers: Record<number, AssignmentAnswer> = {}
+      for (const item of questions) {
+        const question = item.question || item
+        const saved = activeAssignment.my_submission?.answers?.[question.id]
+        if (typeof saved !== 'string') continue
+        if (question.type === 'true_false_group') {
+          try {
+            const values = JSON.parse(saved)
+            if (values && typeof values === 'object' && !Array.isArray(values)) {
+              prevAnswers[question.id] = values
+            }
+          } catch {
+            // Bài cũ có thể chưa lưu đáp án dạng JSON.
+          }
+        } else {
+          prevAnswers[question.id] = saved
+        }
+      }
+      setMcqAnswers(prevAnswers)
+      setAssignmentQuestions(questions)
+    }).catch(() => {
+      if (signal.aborted) return
+      setSubmitMcqModalOpen(false)
+      toast.error('Không thể tải câu hỏi. Vui lòng mở lại bài tập.')
+    })
+    return () => controller.abort()
+  }, [activeAssignment, submitMcqModalOpen])
+
   const completedAnswerCount = assignmentQuestions.filter((item: any) => {
     const question = item.question || item
     const answer = mcqAnswers[question.id]
@@ -176,7 +184,8 @@ export default function StudentAssignmentsPage() {
 
   // Handle MCQ Submit & Update
   const handleSubmitMcq = async () => {
-    const questions = activeAssignment?.exam?.questions || []
+    if (isSubmitting) return
+    const questions = assignmentQuestions
     const totalQ = questions.length
     const answeredCount = completedAnswerCount
 
@@ -188,17 +197,12 @@ export default function StudentAssignmentsPage() {
 
     try {
       setIsSubmitting(true)
-      const isUpdating = activeAssignment.my_submission?.status === 'submitted'
       await apiClient.post(`/assignments/${activeAssignment.id}/submit`, {
         answers: mcqAnswers,
       })
-      toast.success(
-        isUpdating
-          ? 'Đã cập nhật bài làm thành công! Hệ thống đang chờ giáo viên chấm điểm.'
-          : 'Đã nộp bài trắc nghiệm thành công! Hệ thống đang chờ giáo viên chấm điểm.'
-      )
+      toast.success('Đã nộp bài thành công!')
       setSubmitMcqModalOpen(false)
-      loadData()
+      void reloadAssignments()
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Nộp bài thất bại.')
     } finally {
@@ -209,7 +213,8 @@ export default function StudentAssignmentsPage() {
   // Open Detailed Review
   const openSubmissionReview = async (assignment: any) => {
     const subId = assignment.my_submission?.id
-    if (!subId) return
+    if (!subId || assignment.results_hidden || assignment.exam?.show_solution_mode === 'never') return
+    setReviewData(null)
     setActiveAssignment(assignment)
     setReviewModalOpen(true)
     setIsLoadingReview(true)
@@ -218,6 +223,8 @@ export default function StudentAssignmentsPage() {
       const res = await apiClient.get(`/assignments/submissions/${subId}`)
       setReviewData(res.data?.data)
     } catch {
+      setReviewModalOpen(false)
+      void reloadAssignments()
       toast.error('Không thể tải chi tiết bài nộp.')
     } finally {
       setIsLoadingReview(false)
@@ -292,9 +299,10 @@ export default function StudentAssignmentsPage() {
         <div className="space-y-4">
           {filteredAssignments.map((item) => {
             const mySub = item.my_submission
-            const isMcq = item.exam && item.exam.questions && item.exam.questions.length > 0
+            const isMcq = item.exam?.questions_count > 0
             const isGraded = mySub?.status === 'graded'
             const isSubmitted = mySub?.status === 'submitted' || isGraded
+            const resultsHidden = item.results_hidden || item.exam?.show_solution_mode === 'never'
             const isHighlighted = highlightId === item.id
 
             return (
@@ -330,7 +338,7 @@ export default function StudentAssignmentsPage() {
 
                       {isMcq ? (
                         <Badge className="bg-indigo-50 dark:bg-orange-500/15 text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 text-xs font-semibold">
-                          <Sparkles className="h-3 w-3 mr-1" /> Trắc nghiệm ({item.exam.questions.length} câu)
+                          <Sparkles className="h-3 w-3 mr-1" /> Trắc nghiệm ({item.exam.questions_count} câu)
                         </Badge>
                       ) : (
                         <Badge className="bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-300 border-slate-200 dark:border-neutral-700 text-xs font-semibold">
@@ -339,7 +347,9 @@ export default function StudentAssignmentsPage() {
                       )}
 
                       {/* Status Badges: Chờ chấm / Đã chấm / Chưa nộp */}
-                      {isGraded ? (
+                      {isSubmitted && resultsHidden ? (
+                        <Badge variant="secondary">Đã nộp bài</Badge>
+                      ) : isGraded ? (
                         <Badge className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-xs font-bold px-2.5 py-0.5">
                           <Award className="h-3.5 w-3.5 mr-1 text-emerald-600 dark:text-emerald-400" />
                           Đã chấm: {mySub.score} / 10đ
@@ -394,7 +404,7 @@ export default function StudentAssignmentsPage() {
                     )}
 
                     {/* Nhận xét & Đánh giá của giáo viên (khi đã chấm) */}
-                    {isGraded && (mySub?.feedback || mySub?.grade?.feedback) && (
+                    {isGraded && !resultsHidden && (mySub?.feedback || mySub?.grade?.feedback) && (
                       <div className="mt-2 p-3.5 bg-emerald-50/90 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/40 rounded-xl text-xs text-emerald-950 dark:text-emerald-200 flex items-start gap-2.5">
                         <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
                         <div>
@@ -428,7 +438,7 @@ export default function StudentAssignmentsPage() {
                           <UploadCloud className="h-3.5 w-3.5" /> Nộp bài giải (Ảnh / File PDF)
                         </Button>
                       )
-                    ) : isGraded ? (
+                    ) : isGraded && resultsHidden ? null : isGraded ? (
                       // 2. ĐÃ CHẤM: Chỉ cho xem lại, KHÔNG CHO SỬA
                       <div className="flex flex-col items-stretch lg:items-end gap-1.5">
                         {isMcq ? (
@@ -460,7 +470,7 @@ export default function StudentAssignmentsPage() {
                       <div className="flex flex-col items-stretch lg:items-end gap-2">
                         <div className="flex items-center gap-2">
                           {/* Nút Xem lại bài làm */}
-                          {isMcq ? (
+                          {resultsHidden ? null : isMcq ? (
                             <Button
                               variant="outline"
                               className="text-xs h-8 px-3 rounded-xl text-slate-700 dark:text-neutral-200 border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 font-medium gap-1.5"
@@ -499,9 +509,11 @@ export default function StudentAssignmentsPage() {
                           )}
                         </div>
 
-                        <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> Đang chờ chấm (Có thể sửa lại)
-                        </span>
+                        {!resultsHidden && (
+                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                            <Clock className="h-3 w-3" /> Đang chờ chấm (Có thể sửa lại)
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -514,7 +526,10 @@ export default function StudentAssignmentsPage() {
 
       {/* 1. Modal Nộp & Chỉnh Sửa Tự Luận / File PDF */}
       <Dialog open={submitEssayModalOpen} onOpenChange={setSubmitEssayModalOpen}>
-        <DialogContent className="max-w-xl bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
+        <DialogContent
+          busyMessage={isSubmitting ? 'Đang lưu bài nộp…' : undefined}
+          className="max-w-xl bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 dark:text-neutral-100">
               {activeAssignment?.my_submission?.status === 'submitted'
@@ -653,7 +668,10 @@ export default function StudentAssignmentsPage() {
 
       {/* 2. Modal Làm & Chỉnh Sửa Bài Trắc Nghiệm Trực Tuyến */}
       <Dialog open={submitMcqModalOpen} onOpenChange={setSubmitMcqModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
+        <DialogContent
+          busyMessage={isSubmitting ? 'Đang lưu bài nộp…' : undefined}
+          className="max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
+        >
           <DialogHeader>
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -669,20 +687,21 @@ export default function StudentAssignmentsPage() {
                 </DialogDescription>
               </div>
               <Badge className="bg-indigo-50 dark:bg-orange-500/15 text-indigo-700 dark:text-orange-400 border-indigo-200 dark:border-orange-500/30 text-xs shrink-0">
-                Đã trả lời: {completedAnswerCount} / {activeAssignment?.exam?.questions?.length || 0} câu
+                Đã trả lời: {completedAnswerCount} / {assignmentQuestions.length} câu
               </Badge>
             </div>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto space-y-5 py-3 pr-2">
-            {activeAssignment?.exam?.questions?.map((item: any, idx: number) => {
+            {!assignmentQuestions.length && <p role="status">Đang tải câu hỏi...</p>}
+            {assignmentQuestions.map((item: any, idx: number) => {
               const q = item.question || item
               const qId = q.id
               const answer = mcqAnswers[qId]
               const selectedVal = typeof answer === 'string' ? answer : ''
 
               const section = item.section_index ?? q.section_index
-              const previous = activeAssignment.exam.questions[idx - 1]
+              const previous = assignmentQuestions[idx - 1]
               const startsSection = section != null && section !== (previous?.section_index ?? previous?.question?.section_index)
 
               return (
@@ -791,7 +810,7 @@ export default function StudentAssignmentsPage() {
               <Button
                 className="bg-indigo-600 hover:bg-indigo-700 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs rounded-xl px-5 font-semibold"
                 onClick={handleSubmitMcq}
-                disabled={isSubmitting}
+                disabled={isSubmitting || !assignmentQuestions.length}
               >
                 {isSubmitting
                   ? 'Đang lưu...'

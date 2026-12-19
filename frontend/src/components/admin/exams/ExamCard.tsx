@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 
 import { HIGHLIGHT_CARD_CLASS } from '@/hooks/useHighlightParam'
+import { ExamStatusBadge } from './ExamStatusBadge'
 
 interface ExamCardProps {
   exam: any
@@ -67,27 +68,7 @@ export function ExamCard({
             )}
           </div>
 
-          {exam.status === 'pending_review' ? (
-            <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] font-semibold flex items-center gap-1">
-              ⏳ Chờ duyệt
-            </Badge>
-          ) : exam.status === 'rejected' ? (
-            <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[11px] font-semibold flex items-center gap-1">
-              ❌ Bị từ chối
-            </Badge>
-          ) : exam.status === 'private' ? (
-            <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[11px] font-semibold flex items-center gap-1">
-              <Lock className="h-3 w-3" /> Riêng tư (Private)
-            </Badge>
-          ) : exam.is_public ? (
-            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold flex items-center gap-1">
-              <Globe className="h-3 w-3" /> Công khai
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="text-[11px] text-slate-400">
-              Bản nháp
-            </Badge>
-          )}
+          <ExamStatusBadge status={exam.status} />
         </div>
 
         <CardTitle className="text-sm font-bold text-slate-900 leading-snug">
@@ -97,11 +78,10 @@ export function ExamCard({
           {exam.author_name ? `Người tạo: ${exam.author_name}` : `Đề thi Toán THCS lớp ${exam.grade}`}
         </CardDescription>
 
-        {/* Phần chia sẻ cho đề Private */}
-        {exam.status === 'private' && (
+        {(exam.status === 'private' || exam.shared_emails?.length > 0) && (
           <div className="mt-2 text-[11px] text-purple-700 bg-purple-50 p-2 rounded-lg flex items-center justify-between">
             <span>
-              Đã chia sẻ: <strong>{exam.shared_emails?.length ?? 0} email</strong>
+              Chia sẻ riêng với <strong>{exam.shared_emails?.length ?? 0} email</strong>
             </span>
             <Button
               size="sm"

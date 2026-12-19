@@ -9,6 +9,7 @@ class PaginationQueryDto(Schema):
     difficulty = fields.String(required=False)
     topic_id = fields.Integer(required=False)
     scope = fields.String(required=False)
+    view = fields.String(required=False)
     status = fields.String(required=False)
 
     class Meta:

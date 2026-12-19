@@ -37,7 +37,7 @@ export default function AdminAssignmentsPage() {
   const fetchAssignments = async () => {
     try {
       setLoading(true)
-      const res = await apiClient.get('/assignments')
+      const res = await apiClient.get('/assignments', { params: { view: 'cards' } })
       if (Array.isArray(res.data?.data)) {
         setAssignments(res.data.data)
       }

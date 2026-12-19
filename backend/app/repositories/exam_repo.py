@@ -1,9 +1,10 @@
-from typing import Optional, List, Tuple
-from sqlalchemy import select, func, or_
+from typing import Optional
+from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload, joinedload
 from app.models.base_model import db
 from app.models.exam_model import Exam, ExamQuestion, ExamShare
 from app.models.question_model import Question
+from app.models.user_model import User
 from app.repositories import base_repo
 
 
@@ -31,8 +32,9 @@ def filter_exams(
     current_user_email: Optional[str] = None,
     scope: Optional[str] = None,
     page: int = 1,
-    per_page: int = 10
-) -> Tuple[List[Exam], int]:
+    per_page: int = 10,
+    cards: bool = False,
+):
     stmt = select(Exam).where(Exam.deleted_at.is_(None))
 
     if grade:
@@ -87,24 +89,35 @@ def filter_exams(
         # Khách vãng lai: chỉ thấy đề thi public
         stmt = stmt.where(Exam.is_public == True, Exam.status == 'published')
 
-    count_stmt = select(func.count()).select_from(stmt.subquery())
-    total = db.session.scalar(count_stmt) or 0
-
     page = max(1, int(page or 1))
     per_page = min(max(1, int(per_page or 10)), 100)
-
-    stmt = (
-        stmt.options(
-            joinedload(Exam.author),
-            selectinload(Exam.questions),
-            selectinload(Exam.shares),
-        )
-        .order_by(Exam.created_at.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+    offset = (page - 1) * per_page
+    count_stmt = stmt.with_only_columns(func.count(Exam.id))
+    question_count = (
+        select(func.count()).select_from(ExamQuestion)
+        .where(ExamQuestion.exam_id == Exam.id)
+        .scalar_subquery().label('questions_count')
     )
-    items = list(db.session.scalars(stmt).unique().all())
+    stmt = stmt.order_by(Exam.created_at.desc(), Exam.id.desc()).offset(offset).limit(per_page)
+    if cards:
+        stmt = stmt.with_only_columns(
+            Exam.id, Exam.title, Exam.grade, Exam.difficulty, Exam.type,
+            Exam.duration_minutes, Exam.total_score, User.name.label('author_name'),
+            func.nullif(Exam.pdf_url, '').is_not(None).label('has_pdf'),
+            question_count,
+        ).outerjoin(User, User.id == Exam.created_by)
+        items = [dict(row) for row in db.session.execute(stmt).mappings()]
+    else:
+        stmt = stmt.add_columns(question_count).options(
+            joinedload(Exam.author).load_only(User.name),
+            selectinload(Exam.shares).load_only(ExamShare.email, ExamShare.exam_id),
+        )
+        items = db.session.execute(stmt).all()
 
+    if len(items) < per_page and (items or not offset):
+        total = offset + len(items)
+    else:
+        total = db.session.scalar(count_stmt)
     return items, total
 
 

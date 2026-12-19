@@ -36,7 +36,7 @@ class User(BaseModel):
     last_freeze_used_date = db.Column(db.Date, nullable=True)
 
     # Relationships
-    classes = db.relationship('SchoolClass', secondary=class_students, backref=db.backref('students', lazy='dynamic'))
+    classes = db.relationship('SchoolClass', secondary=class_students, backref='students')
     submissions = db.relationship('Submission', backref='student', lazy=True)
 
     def set_password(self, password):
@@ -97,16 +97,16 @@ class SchoolClass(BaseModel):
 
     teacher = db.relationship('User', foreign_keys=[teacher_id])
 
-    def to_dict(self, include_students=False):
+    def to_dict(self, include_students=False, *, students_count=None):
         data = {
             'id': self.id,
             'name': self.name,
             'grade': self.grade,
             'description': self.description,
             'teacher': self.teacher.to_dict() if self.teacher else None,
-            'students_count': self.students.count() if hasattr(self, 'students') else 0
+            'students_count': len(self.students) if students_count is None else students_count
         }
-        if include_students and hasattr(self, 'students'):
+        if include_students:
             data['students'] = [s.to_dict() for s in self.students]
         return data
 

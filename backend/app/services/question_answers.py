@@ -11,23 +11,24 @@ STATEMENT_LABELS = ('A', 'B', 'C', 'D')
 
 
 def validate_question_options(question_type, options):
-    if question_type in OBJECTIVE_TYPES and (
+    if question_type in (*OBJECTIVE_TYPES, 'single') and (
         not isinstance(options, list) or any(not isinstance(opt, dict) for opt in options)
     ):
         raise AppException('Danh sách đáp án không hợp lệ.')
-    if question_type == 'true_false':
+    if question_type in ('single', 'true_false'):
         if (
-            len(options) != 2
+            len(options) < 2 or (question_type == 'true_false' and len(options) != 2)
             or any(
                 not isinstance(opt.get('label'), str) or not opt['label'].strip()
-                or not isinstance(opt.get('content'), str) or not opt['content'].strip()
+                or not (isinstance(opt.get('content'), str) and opt['content'].strip()
+                        or question_type == 'single' and opt.get('image_url'))
                 or type(opt.get('is_correct')) is not bool
                 for opt in options
             )
-            or len({opt['label'].upper() for opt in options}) != 2
+            or len({opt['label'].strip().upper() for opt in options}) != len(options)
             or sum(opt['is_correct'] for opt in options) != 1
         ):
-            raise AppException('Mỗi nhận định riêng cần có hai lựa chọn và một đáp án Đúng hoặc Sai.')
+            raise AppException('Hãy nhập đủ lựa chọn, dùng nhãn riêng cho từng lựa chọn và chọn đúng một đáp án.')
     elif question_type == 'true_false_group':
         if (
             len(options) != len(STATEMENT_LABELS)
@@ -55,7 +56,7 @@ def _normalize_short_answer(value):
     return text
 
 
-def _read_statements(answer):
+def read_statements(answer):
     if isinstance(answer, str):
         try:
             answer = json.loads(answer)
@@ -69,7 +70,7 @@ def _read_statements(answer):
 def grade_answer(question, answer):
     """Return the stored answer, whether it is fully correct, and the fraction earned."""
     if question.type == 'true_false_group':
-        choices = _read_statements(answer)
+        choices = read_statements(answer)
         matched = sum(opt.label in choices and choices[opt.label] is opt.is_correct for opt in question.options)
         return json.dumps(choices) if choices else '', matched == 4, matched / 4
 
@@ -81,8 +82,8 @@ def grade_answer(question, answer):
             for opt in question.options
         )
     else:
-        expected = next((opt.label for opt in question.options if opt.is_correct), None)
-        correct = bool(expected and answer.upper() == expected.upper())
+        expected = [opt.label.strip().upper() for opt in question.options if opt.is_correct]
+        correct = bool(answer) and expected == [answer.upper()]
     return answer, correct, float(correct)
 
 
@@ -102,13 +103,9 @@ def _format_statements(choices):
 
 
 def display_answer(question, answer):
-    return _format_statements(_read_statements(answer)) if question.type == 'true_false_group' else answer
+    return _format_statements(read_statements(answer)) if question.type == 'true_false_group' else answer
 
 
-def objective_exam_score(exam, correct_count, earned_points):
-    if not exam.questions:
-        return 0.0
-    if any(eq.question and eq.question.type in OBJECTIVE_TYPES for eq in exam.questions):
-        maximum = sum(eq.score for eq in exam.questions)
-        return round(earned_points / maximum * exam.total_score, 2) if maximum > 0 else 0.0
-    return round(correct_count / len(exam.questions) * exam.total_score, 2)
+def objective_exam_score(exam, earned_points):
+    maximum = sum(eq.score for eq in exam.questions)
+    return round(earned_points / maximum * exam.total_score, 2) if maximum > 0 else 0.0

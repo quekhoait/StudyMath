@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { ChoiceAnswerGroup } from '@/components/math/ChoiceAnswerGroup'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -46,6 +46,22 @@ import { getQuestionTypeLabel } from '@/lib/utils'
 import { getExamSectionHeading, getExamSectionType } from '@/lib/examSections'
 import { apiClient } from '@/lib/api/client'
 
+const questionStates = {
+  current: { label: 'Đang xem', color: 'bg-blue-600 dark:bg-orange-500 text-white', text: '' },
+  answered: { label: 'Đã trả lời', color: 'bg-blue-100 dark:bg-orange-500/20 text-blue-800 dark:text-orange-400', text: '' },
+  open: { label: 'Chưa làm', color: 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400', text: '' },
+  correct: { label: 'Làm đúng', color: 'bg-emerald-500 text-emerald-950', text: 'text-emerald-800 dark:text-emerald-400' },
+  wrong: { label: 'Làm sai', color: 'bg-rose-500 text-slate-950', text: 'text-rose-800 dark:text-rose-400' },
+  blank: { label: 'Chưa trả lời', color: 'bg-slate-300 dark:bg-neutral-700 text-slate-900 dark:text-neutral-100', text: '' },
+}
+
+async function fetchSolution(examId: string, questionId: number) {
+  const res = await apiClient.get(`/questions/${questionId}/solution`, {
+    params: { exam_id: examId },
+  })
+  return res.data?.data
+}
+
 export default function PracticeExamPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params)
   const examId = resolvedParams.id
@@ -55,7 +71,9 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
   const [answers, setAnswers] = useState<Record<number, any>>({})
   const [timeLeft, setTimeLeft] = useState<number>(45 * 60) // default 45 mins
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [leavingExam, setLeavingExam] = useState(false)
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [resultData, setResultData] = useState<any>(null)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -151,7 +169,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       examDetail?.type === 'pdf' ||
       (examDetail?.pdf_url && (!examDetail?.questions || examDetail.questions.length === 0))
     )
-    if (!examDetail || isPdf || isSubmitted) return
+    if (!examDetail || isPdf || isSubmitted || leavingExam) return
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
@@ -165,7 +183,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [examDetail, isSubmitted])
+  }, [examDetail, isSubmitted, leavingExam])
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -184,7 +202,9 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
   }
 
   const handleAutoSubmit = () => {
-    toast.warning('Đã hết thời gian làm bài! Hệ thống đang tự động nộp bài.')
+    if (examDetail?.show_solution_mode !== 'never') {
+      toast.warning('Đã hết thời gian làm bài! Hệ thống đang tự động nộp bài.')
+    }
     doSubmit()
   }
 
@@ -192,7 +212,17 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     autoSubmitRef.current = handleAutoSubmit
   })
 
-  // Upload file PDF bài giải của học sinh nộp ngược lại cho giáo viên (dành riêng cho Đề PDF)
+  const examListPath = () => new URLSearchParams(window.location.search).get('from') === 'shared' ? '/shared-exams' : '/exams'
+
+  const exitIfResultsHidden = (data: { show_solution_mode?: string } | undefined) => {
+    if (data?.show_solution_mode !== 'never' && examDetail?.show_solution_mode !== 'never') return false
+    setLeavingExam(true)
+    setSubmitDialogOpen(false)
+    toast.success('Đã nộp bài thành công!')
+    router.replace(examListPath())
+    return true
+  }
+
   const handleUploadPdfSolution = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -209,7 +239,9 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
 
     try {
       setIsUploadingPdfSolution(true)
-      toast.info(`Đang tải tệp bài làm "${file.name}" lên Cloudinary...`)
+      if (examDetail?.show_solution_mode !== 'never') {
+        toast.info(`Đang tải tệp bài làm "${file.name}" lên Cloudinary...`)
+      }
 
       const formData = new FormData()
       formData.append('file', file)
@@ -226,10 +258,11 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
         throw new Error('Không nhận được liên kết lưu trữ bài làm.')
       }
 
-      await apiClient.post(`/exams/${examId}/submit`, {
+      const response = await apiClient.post(`/exams/${examId}/submit`, {
         answers: {},
         file_url: cloudUrl,
       })
+      if (exitIfResultsHidden(response.data?.data)) return
 
       setPdfSubmission({
         file_url: cloudUrl,
@@ -326,10 +359,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       if (!loadedSolutions[qId] && (!q?.explanation || q.type === 'short_answer' || q.type === 'true_false_group')) {
         try {
           setIsLoadingSolution((prev) => ({ ...prev, [qId]: true }))
-          const res = await apiClient.get(`/questions/${qId}/solution`, {
-            params: { exam_id: examId },
-          })
-          const result = res.data?.data
+          const result = await fetchSolution(examId, qId)
           if (result?.solution) {
             setLoadedSolutions((prev) => ({ ...prev, [qId]: result.solution }))
           }
@@ -350,9 +380,57 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     setShowSolution((prev) => ({ ...prev, [qId]: !prev[qId] }))
   }
 
+  const applyReview = (data: any) => {
+    const review = data.review?.questions ?? data.review?.questions_review ?? []
+    const byId = new Map<number, any>()
+    for (const row of review) byId.set(Number(row.question_id), row)
+
+    const reviewed = questions.map((question) => {
+      const row = byId.get(question.id)
+      if (!row) return question
+      return {
+        ...question,
+        correctAnswer: row.correct_answer ?? question.correctAnswer,
+        options: question.type === 'true_false_group' && row.correct_answer ? row.options : question.options,
+        explanation: row.solution || question.explanation,
+        isCorrect: row.is_correct,
+        score: row.score,
+      }
+    })
+    setQuestions(reviewed)
+
+    // API cũ bỏ trống kết quả trắc nghiệm khi đề còn phần tự luận chờ chấm.
+    const mode = data.show_solution_mode ?? examDetail?.show_solution_mode
+    if (mode !== 'after_submit' && mode !== 'during') return
+    for (const question of reviewed) {
+      const choice = answers[question.id]
+      if (!choice || typeof question.isCorrect === 'boolean') continue
+      if (question.type !== 'single' && question.type !== 'true_false') continue
+      const applyKey = (key: string, solution?: string) => {
+        if (!key) return
+        const correct = choice.trim().toUpperCase() === key.trim().toUpperCase()
+        setQuestions((prev) => prev.map((item) => item.id === question.id ? {
+          ...item,
+          correctAnswer: key,
+          explanation: solution || item.explanation,
+          isCorrect: correct,
+        } : item))
+      }
+      if (question.correctAnswer) {
+        applyKey(question.correctAnswer)
+      } else {
+        fetchSolution(examId, question.id)
+          .then((result) => applyKey(result?.correct_answer, result?.solution))
+          .catch(() => { /* Giữ màu trung tính khi máy chủ từ chối cung cấp đáp án. */ })
+      }
+    }
+  }
+
   const doSubmit = async () => {
-    if (submittingRef.current || isSubmitted) return
+    if (submittingRef.current || isSubmitted || leavingExam) return
     submittingRef.current = true
+    setIsSubmitting(true)
+    setSubmitDialogOpen(true)
     try {
       const formattedAnswers: Record<string, string | Record<string, boolean>> = {}
       questions.forEach((q) => {
@@ -379,35 +457,15 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       const res = await apiClient.post(`/exams/${examId}/submit`, { answers: formattedAnswers })
       const data = res.data?.data
       if (data) {
+        if (exitIfResultsHidden(data)) return
         setResultData({
           score: data.score,
           totalScore: examDetail?.total_score || 10,
           correctCount: data.correct_count,
-          totalQuestions: data.total_questions || questions.length,
+          totalQuestions: questions.filter((q) => q.type !== 'essay').length,
         })
 
-        if (data.review?.questions) {
-          const revMap = new Map()
-          data.review.questions.forEach((rq: any) => {
-            revMap.set(rq.question_id, rq)
-          })
-          setQuestions((prev: any[]) =>
-            prev.map((q) => {
-              const rq = revMap.get(q.id)
-              if (rq) {
-                return {
-                  ...q,
-                  correctAnswer: rq.correct_answer ?? q.correctAnswer,
-                  options: q.type === 'true_false_group' && rq.correct_answer ? rq.options : q.options,
-                  explanation: rq.solution || q.explanation,
-                  isCorrect: rq.is_correct,
-                  score: rq.score,
-                }
-              }
-              return q
-            })
-          )
-        }
+        applyReview(data)
         setIsSubmitted(true)
         setSubmitDialogOpen(false)
         toast.success('Đã nộp bài thành công!')
@@ -418,6 +476,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       toast.error(error.response?.data?.message || 'Không thể nộp bài. Vui lòng thử lại.')
     } finally {
       submittingRef.current = false
+      setIsSubmitting(false)
     }
   }
 
@@ -426,17 +485,41 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
     if (question.type === 'true_false_group') {
       return question.options.every((option: any) => typeof answer?.[option.label] === 'boolean')
     }
-    return answer !== undefined && String(answer).trim() !== ''
+    if (question.type === 'essay' && essayImages[question.id]) return true
+    return answer != null && String(answer).trim() !== ''
   }
 
   const currentQ: any = questions[currentIndex] || {}
   const answeredCount = questions.filter(isQuestionAnswered).length
   const solutionMode = examDetail?.show_solution_mode || 'after_submit'
+  const reviewing = isSubmitted && solutionMode !== 'never'
+  const palette = questions.map((question, index) => {
+    const answered = isQuestionAnswered(question)
+    if (!reviewing) {
+      if (index === currentIndex) return questionStates.current
+      return answered ? questionStates.answered : questionStates.open
+    }
+    const hasResponse = answered ||
+      (question.type === 'true_false_group' && Object.keys(answers[question.id] || {}).length > 0)
+    if (!hasResponse) return questionStates.blank
+    if (question.type === 'essay' || typeof question.isCorrect !== 'boolean') {
+      return { ...questionStates.blank, label: 'Chờ kết quả' }
+    }
+    if (question.isCorrect) return questionStates.correct
+    if (question.score > 0) return { ...questionStates.wrong, label: 'Đúng một phần' }
+    return questionStates.wrong
+  })
+  const currentState = palette[currentIndex]
+  const legend = reviewing
+    ? [questionStates.correct, questionStates.wrong, questionStates.blank]
+    : [questionStates.current, questionStates.answered, questionStates.open]
   const showObjectiveKey = solutionMode !== 'never' && (isSubmitted || showSolution[currentQ.id])
   const isPdfExam = Boolean(
     examDetail?.type === 'pdf' ||
     (examDetail?.pdf_url && (!examDetail?.questions || examDetail.questions.length === 0))
   )
+
+  if (leavingExam) return null
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -448,7 +531,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
           {/* Top Bar cho Đề PDF (Không có đồng hồ ép buộc làm bài) */}
           <div className="bg-white dark:bg-neutral-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-neutral-800 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 sticky top-16 z-10 transition-colors">
             <div className="flex items-center gap-3">
-              <Button variant="ghost" size="icon" onClick={() => router.push('/exams')} className="text-slate-600 dark:text-neutral-400">
+              <Button variant="ghost" size="icon" onClick={() => router.push(examListPath())} className="text-slate-600 dark:text-neutral-400">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <div>
@@ -531,7 +614,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                               : 'Vừa xong'}
                           </span>
                         </p>
-                        {pdfSubmission.score !== null && pdfSubmission.score !== undefined && (
+                        {solutionMode !== 'never' && pdfSubmission.score !== null && pdfSubmission.score !== undefined && (
                           <p>
                             Điểm số giáo viên chấm:{' '}
                             <span className="font-bold text-emerald-700 dark:text-emerald-400 text-sm">
@@ -597,7 +680,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
           {/* Top Bar: Exam Title & Timer */}
           <div className="bg-white dark:bg-neutral-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-neutral-800 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 sticky top-16 z-10 transition-colors">
             <div className="flex items-center gap-3">
-              <Button variant="ghost" size="icon" onClick={() => router.push('/exams')} className="text-slate-600 dark:text-neutral-400">
+              <Button variant="ghost" size="icon" onClick={() => router.push(examListPath())} className="text-slate-600 dark:text-neutral-400">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <div>
@@ -625,6 +708,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                 <Button
                   className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs h-9 font-semibold"
                   onClick={() => setSubmitDialogOpen(true)}
+                  disabled={isSubmitting}
                 >
                   <Send className="mr-1.5 h-3.5 w-3.5" />
                   {questions.every((q: any) => q.type === 'essay') ? 'Hoàn thành làm bài' : 'Nộp bài'}
@@ -645,26 +729,21 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
               <Card className="border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm rounded-2xl transition-colors">
                 <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 dark:border-neutral-800 pb-4">
                   <div className="flex items-center gap-2">
-                    <Badge className="bg-blue-600 dark:bg-orange-500 text-white text-xs">
+                    <Badge variant="outline" className={`border-transparent text-xs ${reviewing && currentState ? currentState.color : questionStates.current.color}`}>
                       Câu {currentIndex + 1} / {questions.length}
                     </Badge>
                     <Badge variant="outline" className="text-xs text-slate-500 dark:text-neutral-400 dark:border-neutral-700 uppercase">
                       {getQuestionTypeLabel(currentQ.type)}
                     </Badge>
-                    {isSubmitted && typeof currentQ.isCorrect === 'boolean' && currentQ.type !== 'essay' && solutionMode !== 'never' && (
-                      currentQ.isCorrect ? (
-                        <Badge className="bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border-emerald-300 dark:border-emerald-500/30 text-[11px] gap-1 font-bold">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Đúng (+{currentQ.score ?? 1}đ)
-                        </Badge>
-                      ) : currentQ.score > 0 ? (
-                        <Badge variant="outline" className="border-amber-400 text-amber-800 dark:text-amber-300">
-                          Đúng một phần (+{currentQ.score}đ)
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-400 border-rose-300 dark:border-rose-500/30 text-[11px] gap-1 font-bold">
-                          <XCircle className="h-3.5 w-3.5" /> Sai (0đ)
-                        </Badge>
-                      )
+                    {reviewing && currentState && (
+                      <Badge variant="outline" className={`gap-1 text-[11px] ${currentState.text}`}>
+                        {currentState === questionStates.correct && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        {currentState === questionStates.wrong && <XCircle className="h-3.5 w-3.5" />}
+                        {currentState.label}
+                        {currentQ.score != null && currentState !== questionStates.blank && typeof currentQ.isCorrect === 'boolean' && (
+                          <span>({currentQ.score}đ)</span>
+                        )}
+                      </Badge>
                     )}
                   </div>
                   <span className="text-[11px] text-slate-400 dark:text-neutral-500 flex items-center gap-1">
@@ -689,76 +768,19 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                     {/* Single Choice or True/False */}
                     {(currentQ.type === 'single' || currentQ.type === 'true_false') && (
                       <div className="space-y-3">
-                        <RadioGroup
+                        <ChoiceAnswerGroup
+                          type={currentQ.type}
+                          options={currentQ.options}
                           value={answers[currentQ.id] || ''}
-                          onValueChange={(val) => handleSelectOption(currentQ.id, val)}
+                          onChange={(val) => handleSelectOption(currentQ.id, val)}
                           disabled={isSubmitted}
-                          className={currentQ.type === 'true_false' ? 'grid grid-cols-2 gap-2' : 'space-y-3'}
-                        >
-                          {currentQ.options?.map((opt: any) => {
-                            const isSelected = answers[currentQ.id] === opt.label
-                            const mode = examDetail?.show_solution_mode || 'after_submit'
-                            
-                            // Xác định chế độ hiển thị đáp án:
-                            // 1. 'during': Hiển thị ngay lúc làm bài khi học sinh đã chọn
-                            // 2. 'after_submit': Hiển thị sau khi học sinh nộp bài
-                            // 3. 'never': Tuyệt đối không hiển thị đáp án đúng
-                            const showFeedback =
-                              (mode === 'during' && Boolean(answers[currentQ.id])) ||
-                              (mode === 'after_submit' && isSubmitted)
-
-                            const isCorrectOpt = showFeedback && (opt.label === currentQ.correctAnswer || opt.is_correct)
-                            const isWrongSelected = showFeedback && isSelected && !isCorrectOpt
-
-                            let optClass = 'border-slate-200 dark:border-neutral-750 dark:border-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200'
-                            if (showFeedback) {
-                              if (isCorrectOpt) {
-                                optClass = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200 font-semibold ring-1 ring-emerald-400'
-                              } else if (isWrongSelected) {
-                                optClass = 'border-rose-400 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 line-through'
-                              }
-                            } else if (isSelected) {
-                              optClass = 'bg-blue-50/70 dark:bg-orange-500/15 border-blue-400 dark:border-orange-500 text-blue-900 dark:text-orange-300 font-semibold ring-1 ring-blue-400 dark:ring-orange-500'
-                            }
-
-                            return (
-                              <label
-                                key={opt.label}
-                                className={`flex items-center gap-3 p-3.5 rounded-xl border text-sm cursor-pointer transition-colors ${optClass}`}
-                              >
-                                <RadioGroupItem value={opt.label} id={`opt-${opt.label}`} disabled={isSubmitted} />
-                                {currentQ.type !== 'true_false' && (
-                                  <span className="font-bold text-slate-700 dark:text-neutral-200 min-w-5">{opt.label}.</span>
-                                )}
-                                <div className="flex-1 space-y-1.5">
-                                  {opt.content && <KaTeXRenderer content={opt.content} />}
-                                  {opt.image_url && (
-                                    <img
-                                      src={opt.image_url}
-                                      alt={`Đáp án ${opt.label}`}
-                                      className="max-h-36 max-w-full object-contain rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
-                                    />
-                                  )}
-                                </div>
-                                {showFeedback && isCorrectOpt && (
-                                  <Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0 font-bold">
-                                    Đáp án đúng
-                                  </Badge>
-                                )}
-                                {showFeedback && isWrongSelected && (
-                                  <Badge className="bg-rose-600 text-white text-[10px] px-1.5 py-0 font-bold">
-                                    Bạn đã chọn (Sai)
-                                  </Badge>
-                                )}
-                                {showFeedback && isSelected && isCorrectOpt && (
-                                  <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] px-1.5 py-0 font-bold">
-                                    Bạn đã chọn (Đúng)
-                                  </Badge>
-                                )}
-                              </label>
-                            )
-                          })}
-                        </RadioGroup>
+                          feedback={
+                            (solutionMode === 'during' && answers[currentQ.id]) ||
+                            (solutionMode === 'after_submit' && isSubmitted && typeof currentQ.isCorrect === 'boolean')
+                              ? { isCorrect: currentQ.isCorrect, correctAnswer: currentQ.correctAnswer }
+                              : undefined
+                          }
+                        />
 
                         {/* Nếu chế độ là "during" (hiển thị ngay lúc làm bài), và học sinh đã chọn phương án */}
                         {examDetail?.show_solution_mode === 'during' && answers[currentQ.id] && (
@@ -1062,46 +1084,19 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                 </CardHeader>
                 <CardContent className="pt-4">
                   <div className="grid grid-cols-5 gap-2">
-                    {questions.map((q: any, idx: number) => {
-                      const isAnswered = isQuestionAnswered(q)
+                    {questions.map((q, idx) => {
+                      const state = palette[idx]
                       const isCurrent = idx === currentIndex
-                      const isCorrect = q.isCorrect
-                      const isNeverMode = examDetail?.show_solution_mode === 'never'
-
-                      let btnClass = 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 hover:bg-slate-200 dark:hover:bg-neutral-700'
-                      if (isSubmitted) {
-                        if (isNeverMode || q.type === 'essay') {
-                          btnClass = isCurrent
-                            ? 'bg-indigo-600 dark:bg-orange-500 text-white ring-2 ring-indigo-400 dark:ring-orange-400'
-                            : isAnswered
-                            ? 'bg-blue-100 dark:bg-orange-500/20 text-blue-800 dark:text-orange-400 font-bold'
-                            : 'bg-slate-100 dark:bg-neutral-800 text-slate-400 dark:text-neutral-500'
-                        } else if (isCorrect) {
-                          btnClass = isCurrent
-                            ? 'bg-emerald-600 text-white ring-2 ring-emerald-400 font-bold'
-                            : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 font-bold'
-                        } else if (isAnswered) {
-                          btnClass = isCurrent
-                            ? 'bg-rose-600 text-white ring-2 ring-rose-400 font-bold'
-                            : 'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-400 font-bold'
-                        } else {
-                          btnClass = isCurrent
-                            ? 'bg-slate-600 dark:bg-neutral-600 text-white'
-                            : 'bg-slate-100 dark:bg-neutral-800 text-slate-400 dark:text-neutral-500'
-                        }
-                      } else {
-                        if (isCurrent) {
-                          btnClass = 'ring-2 ring-blue-600 dark:ring-orange-500 bg-blue-600 dark:bg-orange-500 text-white shadow-md'
-                        } else if (isAnswered) {
-                          btnClass = 'bg-blue-100 dark:bg-orange-500/20 text-blue-800 dark:text-orange-400'
-                        }
-                      }
-
+                      const outline = isCurrent && reviewing
+                        ? 'ring-2 ring-slate-950 dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-neutral-900'
+                        : ''
                       return (
                         <button
                           key={q.id}
                           onClick={() => setCurrentIndex(idx)}
-                          className={`h-9 w-9 rounded-lg text-xs font-bold transition-all flex items-center justify-center ${btnClass}`}
+                          aria-current={isCurrent ? 'step' : undefined}
+                          aria-label={`Câu ${idx + 1}, ${state.label}`}
+                          className={`h-9 w-9 rounded-lg text-xs font-bold flex items-center justify-center ${state.color} ${outline}`}
                         >
                           {idx + 1}
                         </button>
@@ -1110,56 +1105,18 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                   </div>
 
                   <div className="mt-6 pt-4 border-t border-slate-100 dark:border-neutral-800 space-y-2 text-xs text-slate-500 dark:text-neutral-400">
-                    {isSubmitted ? (
-                      examDetail?.show_solution_mode === 'never' ? (
-                        <>
-                          <div className="flex items-center gap-2">
-                            <div className="h-3 w-3 rounded bg-blue-500" />
-                            <span className="font-medium text-blue-800 dark:text-blue-400">Đã trả lời</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="h-3 w-3 rounded bg-slate-300 dark:bg-neutral-700" />
-                            <span>Chưa làm</span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-2">
-                            <div className="h-3 w-3 rounded bg-emerald-500" />
-                            <span className="font-medium text-emerald-800 dark:text-emerald-400">Làm đúng</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="h-3 w-3 rounded bg-rose-500" />
-                            <span className="font-medium text-rose-800 dark:text-rose-400">Làm sai</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="h-3 w-3 rounded bg-slate-300 dark:bg-neutral-700" />
-                            <span>Chưa trả lời</span>
-                          </div>
-                        </>
-                      )
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2">
-                          <div className="h-3 w-3 rounded bg-blue-600 dark:bg-orange-500" />
-                          <span className="text-slate-800 dark:text-neutral-200">Đang xem</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="h-3 w-3 rounded bg-blue-100 dark:bg-orange-500/20" />
-                          <span className="text-slate-800 dark:text-neutral-200">Đã trả lời</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="h-3 w-3 rounded bg-slate-100 dark:bg-neutral-800" />
-                          <span>Chưa làm</span>
-                        </div>
-                      </>
-                    )}
+                    {legend.map((state) => (
+                      <div key={state.label} className="flex items-center gap-2">
+                        <span className={`h-3 w-3 rounded ${state.color}`} />
+                        <span className={state.text}>{state.label}</span>
+                      </div>
+                    ))}
                   </div>
                 </CardContent>
               </Card>
 
               {/* Result Card if submitted */}
-              {isSubmitted && resultData && (
+              {isSubmitted && solutionMode !== 'never' && resultData && (
                 <Card className="border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-sm rounded-2xl">
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
@@ -1168,10 +1125,10 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
                   </CardHeader>
                   <CardContent className="space-y-2 text-xs text-emerald-800 dark:text-emerald-300">
                     <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400">
-                      {resultData.score !== null ? `${resultData.score} / ${resultData.totalScore} điểm` : 'Đã nộp bài'}
+                      {resultData.score != null ? `${resultData.score} / ${resultData.totalScore} điểm` : 'Chờ chấm tự luận'}
                     </div>
-                    {resultData.score !== null && (
-                      <p>Số câu đúng: {resultData.correctCount} / {resultData.totalQuestions} câu</p>
+                    {resultData.totalQuestions > 0 && resultData.correctCount != null && (
+                      <p>Trắc nghiệm đúng: {resultData.correctCount} / {resultData.totalQuestions} câu</p>
                     )}
                     <Button
                       size="sm"
@@ -1189,7 +1146,7 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
       )}
 
       {/* Confirmation Submit Dialog */}
-      <Dialog open={submitDialogOpen} onOpenChange={setSubmitDialogOpen}>
+      <Dialog open={submitDialogOpen} onOpenChange={(open) => { if (!submittingRef.current) setSubmitDialogOpen(open) }}>
         <DialogContent className="max-w-md bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50">
           <DialogHeader>
             <DialogTitle>Xác nhận nộp bài thi</DialogTitle>
@@ -1197,18 +1154,19 @@ export default function PracticeExamPage({ params }: { params: Promise<{ id: str
               Bạn đã làm <span className="font-bold text-blue-600 dark:text-orange-400">{answeredCount}</span> trên tổng số{' '}
               <span className="font-bold">{questions.length}</span> câu hỏi.
               {answeredCount < questions.length && (
-                <div className="mt-2 text-amber-600 dark:text-amber-400 text-xs flex items-center gap-1.5 bg-amber-50 dark:bg-amber-500/10 p-2 rounded">
+                <span className="mt-2 text-amber-600 dark:text-amber-400 text-xs flex items-center gap-1.5 bg-amber-50 dark:bg-amber-500/10 p-2 rounded">
                   <AlertCircle className="h-4 w-4" /> Bạn vẫn còn câu hỏi chưa hoàn thành.
-                </div>
+                </span>
               )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setSubmitDialogOpen(false)} className="dark:border-neutral-700 dark:text-neutral-200">
+            <Button variant="outline" disabled={isSubmitting} onClick={() => setSubmitDialogOpen(false)} className="dark:border-neutral-700 dark:text-neutral-200">
               Làm tiếp
             </Button>
-            <Button className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white" onClick={doSubmit}>
-              Xác nhận nộp bài
+            <Button disabled={isSubmitting} className="bg-blue-600 hover:bg-blue-700 dark:bg-orange-500 dark:hover:bg-orange-600 text-white" onClick={doSubmit}>
+              {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              <span role="status">{isSubmitting ? 'Đang nộp bài…' : 'Xác nhận nộp bài'}</span>
             </Button>
           </DialogFooter>
         </DialogContent>

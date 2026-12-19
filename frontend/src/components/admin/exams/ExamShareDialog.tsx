@@ -47,7 +47,7 @@ export function ExamShareDialog({
           {/* Danh sách email đã được chia sẻ hiện tại */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700">
-              Email hiện đang có quyền ({exam?.shared_emails?.length || 0}):
+              Email được chia sẻ riêng ({exam?.shared_emails?.length || 0})
             </label>
 
             <div className="max-h-36 overflow-y-auto border rounded-lg p-2 bg-slate-50 space-y-1 divide-y divide-slate-100">
@@ -60,17 +60,23 @@ export function ExamShareDialog({
                       onClick={() => onRemoveSharedEmail(email)}
                       className="text-red-500 hover:text-red-700 text-[11px] hover:underline"
                     >
-                      Hủy quyền
+                      Gỡ chia sẻ riêng
                     </button>
                   </div>
                 ))
               ) : (
                 <div className="text-center py-2 text-xs text-slate-400">
-                  Chưa có học sinh nào được cấp quyền.
+                  Chưa chia sẻ riêng cho học sinh nào.
                 </div>
               )}
             </div>
           </div>
+
+          {exam?.is_public && (
+            <p className="text-xs text-slate-500">
+              Đề đang công khai. Sau khi gỡ chia sẻ riêng, học sinh vẫn có thể mở đề trong ngân hàng đề.
+            </p>
+          )}
 
           {/* Ô nhập thêm email */}
           <div className="space-y-1">

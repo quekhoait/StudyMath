@@ -15,8 +15,6 @@ import { KaTeXRenderer } from '@/components/math/KaTeXRenderer'
 import { QuestionImagesGallery } from '@/components/math/QuestionImagesGallery'
 import {
   FileCheck,
-  Lock,
-  Globe,
   ExternalLink,
   Share2,
   Plus,
@@ -27,6 +25,7 @@ import {
   FileText,
   Edit3,
 } from 'lucide-react'
+import { ExamStatusBadge } from './ExamStatusBadge'
 
 interface ExamDetailDialogProps {
   open: boolean
@@ -60,21 +59,7 @@ export function ExamDetailDialog({
               </DialogDescription>
             </div>
 
-            <div className="flex items-center gap-2">
-              {examDetail?.status === 'private' ? (
-                <Badge className="bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 border-purple-300 dark:border-purple-500/30 text-xs">
-                  <Lock className="h-3 w-3 mr-1" /> Riêng tư (Private)
-                </Badge>
-              ) : examDetail?.is_public ? (
-                <Badge className="bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 text-xs">
-                  <Globe className="h-3 w-3 mr-1" /> Công khai (Public)
-                </Badge>
-              ) : (
-                <Badge className="bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 text-xs">
-                  Chờ duyệt / Bản nháp
-                </Badge>
-              )}
-            </div>
+            {examDetail && <ExamStatusBadge status={examDetail.status} />}
           </div>
         </DialogHeader>
 
@@ -99,9 +84,9 @@ export function ExamDetailDialog({
                 <span className="font-semibold text-indigo-600 dark:text-indigo-400">{examDetail.questions?.length || 0} câu</span>
               </div>
               <div>
-                <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Chế độ</span>
+                <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Chia sẻ riêng</span>
                 <span className="font-semibold text-slate-800 dark:text-neutral-200">
-                  {examDetail.status === 'private' ? 'Chia sẻ riêng' : 'Mở công khai'}
+                  {examDetail.shared_emails?.length ?? 0} email
                 </span>
               </div>
             </div>
@@ -146,20 +131,19 @@ export function ExamDetailDialog({
               </div>
             )}
 
-            {/* Nếu là đề Private: Hiển thị danh sách email được chia sẻ */}
-            {examDetail.status === 'private' && (
+            {(examDetail.status === 'private' || examDetail.shared_emails?.length > 0) && (
               <div className="border border-purple-200 dark:border-purple-800/40 bg-purple-50/40 dark:bg-purple-950/20 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
                     <Share2 className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                    Danh sách email học sinh được quyền làm bài ({examDetail.shared_emails?.length || 0}):
+                    Chia sẻ riêng với {examDetail.shared_emails?.length || 0} email
                   </span>
                   <Button
                     size="sm"
                     onClick={() => onOpenShare(examDetail)}
                     className="bg-purple-600 hover:bg-purple-700 text-white text-xs h-7 px-2.5"
                   >
-                    <Plus className="h-3 w-3 mr-1" /> Thêm email
+                    <Plus className="h-3 w-3 mr-1" /> Quản lý email
                   </Button>
                 </div>
 

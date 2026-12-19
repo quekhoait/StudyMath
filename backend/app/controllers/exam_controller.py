@@ -163,7 +163,7 @@ def remove_share_email(exam_id):
     updated_emails = exam_service.remove_shared_email(exam_id, email, user)
     return NewPackage(
         status=StatusResponse.SUCCESS,
-        message=f'Đã xóa email {email} khỏi quyền truy cập đề thi.',
+        message=f'Đã gỡ chia sẻ riêng cho {email}.',
         data={'shared_emails': updated_emails},
         status_code=200
     )
@@ -228,12 +228,25 @@ def start_exam(exam_id):
     )
 
 
+@exam_api.route('/<int:exam_id>/history/<int:submission_id>', methods=['GET'])
+@role_required('student')
+def get_shared_attempt(exam_id, submission_id):
+    return NewPackage(
+        status=StatusResponse.SUCCESS,
+        message='Đã tải bài làm.',
+        data=exam_service.get_shared_attempt(exam_id, submission_id, get_current_user()),
+        status_code=200
+    )
+
+
 @exam_api.route('/<int:exam_id>/my-submission', methods=['GET'])
 @role_required('student', 'teacher', 'admin')
 def get_my_submission(exam_id):
     user = get_current_user()
     from app.models.assignment_model import Submission
     sub = Submission.query.filter_by(exam_id=exam_id, student_id=user.id).order_by(Submission.id.desc()).first()
+    if sub and user.role == 'student' and sub.results_hidden:
+        sub = None
     return NewPackage(
         status=StatusResponse.SUCCESS,
         message='Lấy bài làm gần nhất thành công.',

@@ -1,92 +1,133 @@
-from datetime import datetime, date, timedelta
+from datetime import datetime
 from collections import defaultdict
 from typing import Optional
-from sqlalchemy import func
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import load_only
 from app.models.base_model import db
 from app.models.user_model import User, SchoolClass, class_students
-from app.models.exam_model import Exam
+from app.models.exam_model import Exam, ExamQuestion
 from app.models.question_model import Question
 from app.models.assignment_model import Assignment, AssignmentTarget, Submission, SubmissionAnswer
 
 
-def get_student_stats(user_id: int) -> dict:
-    """
-    Thống kê kết quả học tập của học sinh:
-    CHỈ thống kê các đề thi mà học sinh đã luyện trong ngân hàng đề thi
-    (assignment_id is None và exam.is_public == True).
-    Sử dụng eager loading (joinedload / selectinload) loại bỏ hoàn toàn N+1 queries.
-    """
-    subs = (
-        Submission.query
+def get_student_stats(user_id: int, *, summary_only: bool = False) -> dict:
+    # Một dòng cho mỗi lần luyện đề, kể cả lần không có câu trả lời.
+    practice = (
+        db.session.query(Submission)
         .join(Exam, Submission.exam_id == Exam.id)
-        .options(
-            joinedload(Submission.exam).selectinload(Exam.questions),
-            selectinload(Submission.answers).joinedload(SubmissionAnswer.question),
-        )
+        .outerjoin(SubmissionAnswer, SubmissionAnswer.submission_id == Submission.id)
         .filter(
             Submission.student_id == user_id,
             Submission.status == 'graded',
             Submission.assignment_id.is_(None),
-            Exam.is_public == True,
+            Exam.is_public.is_(True),
+            Exam.show_solution_mode.is_distinct_from('never'),
             Exam.deleted_at.is_(None),
         )
-        .order_by(Submission.submitted_at.desc(), Submission.id.desc())
-        .all()
     )
+    correct = func.count(case((SubmissionAnswer.is_correct.is_(True), 1)))
+    columns = [
+        Submission.score,
+        func.count(SubmissionAnswer.is_correct).label('marked'),
+        correct.label('correct'),
+    ]
+    if not summary_only:
+        exam_size = (
+            select(func.count()).select_from(ExamQuestion)
+            .where(ExamQuestion.exam_id == Exam.id).scalar_subquery()
+        )
+        columns.extend([
+            Submission.id, Submission.exam_id, Submission.submitted_at, Submission.created_at,
+            Exam.title, Exam.grade, Exam.difficulty, Exam.duration_minutes, Exam.total_score,
+            func.count(SubmissionAnswer.id).label('answered'),
+            case((func.count(SubmissionAnswer.id) == 0, exam_size)).label('exam_size'),
+        ])
+    query = practice.with_entities(*columns).group_by(Submission.id, Exam.id)
+    if summary_only:
+        attempts = query.subquery()
+        score = func.coalesce(attempts.c.score, 0.0)
+        total_exams, total_questions, correct_questions, average, highest = db.session.query(
+            func.count(), func.coalesce(func.sum(attempts.c.marked), 0),
+            func.coalesce(func.sum(attempts.c.correct), 0), func.avg(score), func.max(score),
+        ).one()
+        # PostgreSQL trả về NUMERIC khi cộng các giá trị COUNT.
+        total_questions = int(total_questions)
+        correct_questions = int(correct_questions)
+        average_score = round(float(average or 0), 2)
+        highest_score = round(float(highest or 0), 2)
+    else:
+        subs = query.order_by(Submission.submitted_at.desc(), Submission.id.desc()).all()
+        total_exams = len(subs)
+        total_questions = sum(s.marked for s in subs)
+        correct_questions = sum(s.correct for s in subs)
+        average_score = round(sum(s.score or 0.0 for s in subs) / total_exams, 2) if total_exams else 0.0
+        highest_score = round(max((s.score or 0.0 for s in subs), default=0.0), 2)
+    accuracy_rate = round(correct_questions / total_questions * 100, 1) if total_questions else 0.0
 
-    total_exams = len(subs)
-    total_questions = sum(len(s.answers) for s in subs)
-    correct_questions = sum(sum(1 for a in s.answers if a.is_correct) for s in subs)
-    average_score = round(sum(s.score or 0.0 for s in subs) / total_exams, 2) if total_exams > 0 else 0.0
-    highest_score = round(max((s.score or 0.0 for s in subs), default=0.0), 2)
-    accuracy_rate = round((correct_questions / total_questions) * 100, 1) if total_questions > 0 else 0.0
+    # Lời khuyên động từ kết quả thực tế
+    if total_exams == 0:
+        ai_advice = "Bạn chưa hoàn thành bài luyện đề nào trong Ngân hàng đề thi. Hãy chọn một đề thi và bắt đầu làm bài để AI phân tích năng lực toán học của bạn!"
+    elif average_score >= 8.5:
+        ai_advice = f"Phong độ học tập rất xuất sắc! Điểm trung bình của bạn đạt {average_score}/10đ với tỷ lệ làm đúng {accuracy_rate}%. Hãy tiếp tục thử sức với các đề thi nâng cao để duy trì phong độ!"
+    elif average_score >= 6.5:
+        ai_advice = f"Kết quả khá tốt! Điểm trung bình hiện tại là {average_score}/10đ ({accuracy_rate}% chính xác). Bạn nên tập trung ôn thêm các dạng câu hỏi vận dụng để bứt phá lên mức 9+!"
+    else:
+        ai_advice = f"Điểm trung bình hiện tại là {average_score}/10đ ({accuracy_rate}% chính xác). Hãy xem lại các câu làm sai trong lịch sử làm bài và nhờ trợ lý AI MathBot hướng dẫn phương pháp giải từng bước."
+
+    from app.services import streak_service
+    streak_info = streak_service.get_streak_status(user_id)
+
+    result = {
+        'summary': {
+            'total_exams_done': total_exams,
+            'total_questions': total_questions,
+            'correct_questions': correct_questions,
+            'average_score': average_score,
+            'highest_score': highest_score,
+            'accuracy_rate': accuracy_rate,
+        },
+        'ai_advice': ai_advice,
+        'streak': streak_info,
+    }
+    if summary_only:
+        return result
 
     history = []
     for s in subs:
-        exam = s.exam
-        total_q = len(s.answers) if s.answers else (len(exam.questions) if exam and exam.questions else 0)
-        correct_q = sum(1 for a in s.answers if a.is_correct)
-        incorrect_q = total_q - correct_q
-
+        total_q = s.answered or s.exam_size
+        submitted_at = s.submitted_at or s.created_at
         history.append({
             'submission_id': s.id,
-            'exam_id': exam.id if exam else None,
-            'exam_title': exam.title if exam else 'Đề luyện thi',
-            'grade': exam.grade if exam else 9,
-            'difficulty': exam.difficulty if exam else 'medium',
-            'duration_minutes': exam.duration_minutes if exam else 45,
+            'exam_id': s.exam_id,
+            'exam_title': s.title,
+            'grade': s.grade,
+            'difficulty': s.difficulty,
+            'duration_minutes': s.duration_minutes,
             'score': s.score if s.score is not None else 0.0,
-            'total_score': exam.total_score if exam else 10.0,
-            'submitted_at': s.submitted_at.strftime('%Y-%m-%d %H:%M') if s.submitted_at else (s.created_at.strftime('%Y-%m-%d %H:%M') if s.created_at else None),
+            'total_score': s.total_score,
+            'submitted_at': submitted_at.strftime('%Y-%m-%d %H:%M') if submitted_at else None,
             'total_questions': total_q,
-            'correct_count': correct_q,
-            'incorrect_count': incorrect_q,
-            'status': s.status
+            'correct_count': s.correct,
+            'incorrect_count': s.marked - s.correct,
+            'status': 'graded',
         })
 
-    # Đánh giá theo mức độ khó (Dễ, Trung bình, Khó) dựa trên câu hỏi thực tế đã làm
-    diff_stats = {
-        'easy': {'correct': 0, 'total': 0},
-        'medium': {'correct': 0, 'total': 0},
-        'hard': {'correct': 0, 'total': 0}
-    }
-    for s in subs:
-        for a in s.answers:
-            diff = None
-            if a.question and a.question.difficulty:
-                diff = a.question.difficulty
-            elif s.exam and s.exam.difficulty:
-                diff = s.exam.difficulty
-
-            if diff == 'very_hard':
-                diff = 'hard'
-            if diff not in diff_stats:
-                diff = 'medium'
-
-            diff_stats[diff]['total'] += 1
-            if a.is_correct:
-                diff_stats[diff]['correct'] += 1
+    diff_stats = {level: {'correct': 0, 'total': 0} for level in ('easy', 'medium', 'hard')}
+    if total_questions:
+        difficulty = func.coalesce(func.nullif(Question.difficulty, ''), Exam.difficulty)
+        counts = (
+            practice.outerjoin(Question, Question.id == SubmissionAnswer.question_id)
+            .filter(SubmissionAnswer.is_correct.is_not(None))
+            .with_entities(difficulty, func.count(SubmissionAnswer.id), correct)
+            .group_by(difficulty)
+        )
+        for level, total, passed in counts:
+            if level == 'very_hard':
+                level = 'hard'
+            if level not in diff_stats:
+                level = 'medium'
+            diff_stats[level]['total'] += total
+            diff_stats[level]['correct'] += passed
 
     def evaluate_diff_performance(name: str, stat: dict) -> dict:
         tot = stat['total']
@@ -131,37 +172,11 @@ def get_student_stats(user_id: int) -> dict:
         weekly_scores.append({
             'date': date_label,
             'score': round(s.score or 0.0, 1),
-            'title': s.exam.title if s.exam else 'Đề thi'
+            'title': s.title
         })
 
-    # Lời khuyên động từ kết quả thực tế
-    if total_exams == 0:
-        ai_advice = "Bạn chưa hoàn thành bài luyện đề nào trong Ngân hàng đề thi. Hãy chọn một đề thi và bắt đầu làm bài để AI phân tích năng lực toán học của bạn!"
-    elif average_score >= 8.5:
-        ai_advice = f"Phong độ học tập rất xuất sắc! Điểm trung bình của bạn đạt {average_score}/10đ với tỷ lệ làm đúng {accuracy_rate}%. Hãy tiếp tục thử sức với các đề thi nâng cao để duy trì phong độ!"
-    elif average_score >= 6.5:
-        ai_advice = f"Kết quả khá tốt! Điểm trung bình hiện tại là {average_score}/10đ ({accuracy_rate}% chính xác). Bạn nên tập trung ôn thêm các dạng câu hỏi vận dụng để bứt phá lên mức 9+!"
-    else:
-        ai_advice = f"Điểm trung bình hiện tại là {average_score}/10đ ({accuracy_rate}% chính xác). Hãy xem lại các câu làm sai trong lịch sử làm bài và nhờ trợ lý AI MathBot hướng dẫn phương pháp giải từng bước."
-
-    from app.services import streak_service
-    streak_info = streak_service.get_streak_status(user_id)
-
-    return {
-        'summary': {
-            'total_exams_done': total_exams,
-            'total_questions': total_questions,
-            'correct_questions': correct_questions,
-            'average_score': average_score,
-            'highest_score': highest_score,
-            'accuracy_rate': accuracy_rate,
-        },
-        'history': history,
-        'topic_performance': topic_performance,
-        'weekly_scores': weekly_scores,
-        'ai_advice': ai_advice,
-        'streak': streak_info,
-    }
+    result.update(history=history, topic_performance=topic_performance, weekly_scores=weekly_scores)
+    return result
 
 
 def get_overview_stats(current_user: Optional[User] = None) -> dict:
@@ -178,27 +193,14 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
     is_admin = current_user and current_user.role == 'admin'
     user_id = current_user.id if current_user else None
 
-    # 1. Thống kê số lượng cốt lõi
-    # - Tổng số đề trong Quản lý đề thi của giáo viên:
-    #   + Do chính giáo viên tạo (created_by == user_id)
-    #   + Bỏ các đề đã bị xóa mềm (deleted_at.is_(None))
-    #   + Bỏ các đề giao riêng cho lớp học (Exam.type != 'assignment')
+    exams = Exam.query.filter(Exam.deleted_at.is_(None), Exam.type != 'assignment')
     if is_admin:
-        admin_exams_count = Exam.query.filter(
-            Exam.created_by == user_id,
-            Exam.deleted_at.is_(None),
-            Exam.type != 'assignment'
-        ).count() if user_id else 0
-        total_exams_created = admin_exams_count if admin_exams_count > 0 else Exam.query.filter(
-            Exam.deleted_at.is_(None),
-            Exam.type != 'assignment'
-        ).count()
+        own_count, all_count = exams.with_entities(
+            func.count(case((Exam.created_by == user_id, 1))), func.count(Exam.id)
+        ).one()
+        total_exams_created = own_count or all_count
     else:
-        total_exams_created = Exam.query.filter(
-            Exam.created_by == user_id,
-            Exam.deleted_at.is_(None),
-            Exam.type != 'assignment'
-        ).count() if user_id else 0
+        total_exams_created = exams.filter(Exam.created_by == user_id).count() if user_id else 0
 
     # - Lớp học quản lý
     if is_admin:
@@ -209,26 +211,23 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
     total_classes = len(managed_classes)
     class_ids = [c.id for c in managed_classes]
 
-    # - Tổng số đề đã giao cho học sinh (assignments)
-    if is_admin:
-        assignments_query = Assignment.query
-    else:
-        assignments_query = Assignment.query.filter_by(created_by=user_id) if user_id else Assignment.query.filter(Assignment.id == -1)
-    assignments = assignments_query.all()
-    total_assignments_assigned = len(assignments)
-
-    # - Số bài cần chấm (status == 'submitted')
-    if is_admin:
-        pending_grading = Submission.query.filter_by(status='submitted').count()
-    else:
-        assignment_ids = [a.id for a in assignments]
-        if assignment_ids:
-            pending_grading = Submission.query.filter(
-                Submission.assignment_id.in_(assignment_ids),
-                Submission.status == 'submitted'
-            ).count()
-        else:
-            pending_grading = 0
+    assignments_query = db.session.query(Assignment.id, Assignment.title)
+    submissions = db.session.query(Submission.status, func.count(Submission.id))
+    if not is_admin:
+        owned = Assignment.created_by == user_id if user_id else False
+        assignments_query = assignments_query.filter(owned)
+        submissions = submissions.join(Assignment, Submission.assignment_id == Assignment.id).filter(owned)
+    total_count = assignments_query.with_entities(func.count(Assignment.id)).correlate(None).scalar_subquery()
+    recent_assignments = (
+        assignments_query.add_columns(total_count.label('total'))
+        .order_by(Assignment.created_at.desc(), Assignment.id.desc()).limit(6).all()
+    )
+    total_assignments_assigned = recent_assignments[0].total if recent_assignments else 0
+    status_counts = dict(
+        submissions.filter(Submission.status.in_(('submitted', 'graded'))).group_by(Submission.status).all()
+    )
+    pending_grading = status_counts.get('submitted', 0)
+    graded_count = status_counts.get('graded', 0)
 
     # 2. Đánh giá tình trạng từng học sinh trong lớp học thông qua bài tập (Batch-loaded tối ưu hiệu năng)
     student_evaluations = []
@@ -253,6 +252,7 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
     if class_ids:
         sc_rows = (
             db.session.query(class_students.c.class_id, User)
+            .options(load_only(User.id, User.name, User.email, User.avatar))
             .join(User, User.id == class_students.c.student_id)
             .filter(class_students.c.class_id.in_(class_ids))
             .all()
@@ -264,7 +264,10 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
     # Batch load toàn bộ bài nộp (Submission) liên quan trong 1 query thay vì M*N queries
     subs_by_student_and_assign = defaultdict(list)
     if all_managed_student_ids and all_class_assignment_ids:
-        bulk_subs = Submission.query.filter(
+        bulk_subs = db.session.query(
+            Submission.student_id, Submission.assignment_id, Submission.status,
+            Submission.score, Submission.created_at,
+        ).filter(
             Submission.student_id.in_(all_managed_student_ids),
             Submission.assignment_id.in_(all_class_assignment_ids)
         ).all()
@@ -294,8 +297,7 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
             scores = [sub.score for sub in graded_subs]
             avg_score = round(sum(scores) / len(scores), 1) if scores else 0.0
 
-            sorted_subs = sorted(subs, key=lambda x: x.created_at or datetime.min, reverse=True)
-            latest_sub = sorted_subs[0] if sorted_subs else None
+            latest_sub = max(subs, key=lambda x: x.created_at or datetime.min, default=None)
             latest_score = latest_sub.score if latest_sub and latest_sub.score is not None else None
 
             completion_rate = round((submitted_count / total_assigned_to_class) * 100) if total_assigned_to_class > 0 else 0
@@ -391,13 +393,7 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
         {'name': 'Chưa nộp bài', 'count': perf_counts['no_submission'], 'color': '#8B5CF6'},
     ]
 
-    # Biểu đồ 2: Tỷ lệ hoàn thành & nộp bài tập
-    if is_admin:
-        graded_count = Submission.query.filter_by(status='graded').count()
-    else:
-        assignment_ids = [a.id for a in assignments]
-        graded_count = Submission.query.filter(Submission.assignment_id.in_(assignment_ids), Submission.status == 'graded').count() if assignment_ids else 0
-
+    # Biểu đồ 2: Tỷ lệ hoàn thành và nộp bài tập
     chart_submissions = [
         {'name': 'Đã chấm điểm', 'value': graded_count, 'color': '#10B981'},
         {'name': 'Đang chờ chấm', 'value': pending_grading, 'color': '#F59E0B'},
@@ -405,8 +401,11 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
 
     # Biểu đồ 3: So sánh điểm trung bình giữa các lớp
     chart_classes = []
+    evaluations_by_class = defaultdict(list)
+    for evaluation in student_evaluations:
+        evaluations_by_class[evaluation['class_id']].append(evaluation)
     for c in managed_classes:
-        c_students = [ev for ev in student_evaluations if ev['class_id'] == c.id]
+        c_students = evaluations_by_class[c.id]
         scores = [ev['avg_score'] for ev in c_students if ev['avg_score'] > 0]
         c_avg = round(sum(scores) / len(scores), 1) if scores else 0.0
         c_completion = round(sum(ev['completion_rate'] for ev in c_students) / len(c_students)) if c_students else 0
@@ -419,14 +418,15 @@ def get_overview_stats(current_user: Optional[User] = None) -> dict:
 
     # Biểu đồ 4: Điểm trung bình các bài tập đã giao gần nhất (Batch query 1 lần)
     chart_assignments = []
-    recent_assignments = assignments[-6:] if assignments else []
     recent_ids = [a.id for a in recent_assignments]
     recent_subs_map = defaultdict(list)
     if recent_ids:
-        for r_sub in Submission.query.filter(Submission.assignment_id.in_(recent_ids)).all():
+        for r_sub in db.session.query(Submission.assignment_id, Submission.status, Submission.score).filter(
+            Submission.assignment_id.in_(recent_ids)
+        ):
             recent_subs_map[r_sub.assignment_id].append(r_sub)
 
-    for a in recent_assignments:
+    for a in reversed(recent_assignments):
         a_subs = recent_subs_map.get(a.id, [])
         a_scores = [s.score for s in a_subs if s.score is not None and s.status == 'graded']
         a_avg = round(sum(a_scores) / len(a_scores), 1) if a_scores else 0.0

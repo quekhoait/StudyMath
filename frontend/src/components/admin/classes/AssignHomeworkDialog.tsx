@@ -194,6 +194,7 @@ export function AssignHomeworkDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        busyMessage={isSavingAssignment ? (editingAssignment ? 'Đang lưu thay đổi bài tập…' : 'Đang giao bài tập…') : undefined}
         className="sm:max-w-[min(92vw,56rem)] max-h-[94dvh] overflow-y-auto bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-50"
         onPointerDownOutside={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
@@ -1270,6 +1271,7 @@ export function AssignHomeworkDialog({
                 variant="outline"
                 size="sm"
                 onClick={handlePrevStep}
+                disabled={isSavingAssignment}
                 className="text-xs gap-1 h-9"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Quay lại
@@ -1283,6 +1285,7 @@ export function AssignHomeworkDialog({
               variant="ghost"
               size="sm"
               onClick={() => onOpenChange(false)}
+              disabled={isSavingAssignment}
               className="text-xs h-9"
             >
               Hủy

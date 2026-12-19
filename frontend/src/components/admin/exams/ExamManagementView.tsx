@@ -93,7 +93,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
   const mcqIndexes = mcqQuestions.flatMap((question, index) => question.sectionId === activeSectionId ? [index] : [])
   const essayIndexes = essayQuestions.flatMap((question, index) => question.sectionId === activeSectionId ? [index] : [])
 
-  // Dialog Quản lý chia sẻ email học sinh cho đề Private
+  // Quản lý chia sẻ riêng theo email
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [selectedExamForShare, setSelectedExamForShare] = useState<any>(null)
   const [newShareEmails, setNewShareEmails] = useState('')
@@ -414,9 +414,12 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
         const count = groups.reduce((sum, group) => sum + group.questions.length, 0)
         if (count) {
           applyDraftGroups(groups, sections.length > 0)
-          toast.success(sections.length
+          const importedMessage = sections.length
             ? `Đã thêm ${count} câu hỏi vào ${groups.length} phần đã chọn.`
-            : `Đã tạo ${groups.length} phần từ PDF và nhập ${count} câu hỏi.`)
+            : `Đã tạo ${groups.length} phần từ PDF và nhập ${count} câu hỏi.`
+          toast.success(groups.some(({ section }) => section.type !== 'essay')
+            ? `${importedMessage} Bạn có thể kiểm tra và sửa đáp án AI gợi ý.`
+            : importedMessage)
         } else {
           toast.warning(sections.length
             ? 'PDF không có câu hỏi phù hợp với các phần đã chọn.'
@@ -709,7 +712,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
             if (!entry.options?.[0]?.content?.trim()) error = 'hãy nhập đáp án ngắn.'
           } else if (entry.type === 'true_false' && entry.options?.filter((option: any) => option.is_correct === true).length !== 1) {
             error = 'hãy chọn Đúng hoặc Sai làm đáp án.'
-          } else if (section.type === 'single' && !entry.options?.some((option: any) => option.is_correct)) {
+          } else if (section.type === 'single' && entry.options?.filter((option: any) => option.is_correct === true).length !== 1) {
             error = 'hãy chọn đáp án đúng.'
           }
           if (error) {
@@ -777,13 +780,12 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
           ? (isTeacher ? 'Đã gửi đề thi lên hệ thống (Chờ Admin duyệt công khai)!' : 'Đã công khai đề thi!')
           : 'Đã chuyển đề thi sang chế độ Riêng tư (Private)!'
       )
-      // Cập nhật local
-      setExams((prev) =>
-        prev.map((e) => (e.id === exam.id ? { ...e, ...res.data?.data } : e))
-      )
-      if (selectedExamDetail?.id === exam.id) {
-        setSelectedExamDetail((prev: any) => ({ ...prev, ...res.data?.data }))
-      }
+      // Đổi trạng thái xuất bản không thay đổi danh sách chia sẻ riêng.
+      const { status, is_public } = res.data.data
+      const updateVisibility = (item: any) =>
+        item?.id === exam.id ? { ...item, status, is_public } : item
+      setExams((prev) => prev.map(updateVisibility))
+      setSelectedExamDetail(updateVisibility)
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Đổi trạng thái thất bại.')
     }
@@ -811,7 +813,7 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
     }
   }
 
-  // Mở Dialog chia sẻ đề Private
+  // Mở danh sách chia sẻ riêng
   const handleOpenShareDialog = (exam: any) => {
     setSelectedExamForShare(exam)
     setNewShareEmails('')
@@ -850,15 +852,15 @@ export function ExamManagementView({ mode = 'exams' }: { mode?: 'exams' | 'bank'
     }
   }
 
-  // Xóa email khỏi quyền truy cập Private
+  // Gỡ chia sẻ riêng cho một học sinh
   const handleRemoveSharedEmail = async (email: string) => {
-    if (!confirm(`Bạn có chắc muốn hủy quyền làm bài của email ${email}?`)) return
+    if (!confirm(`Gỡ chia sẻ riêng cho ${email}?`)) return
 
     try {
       const res = await apiClient.delete(`/exams/${selectedExamForShare.id}/share`, {
         data: { email },
       })
-      toast.success(`Đã xóa email ${email} khỏi quyền truy cập.`)
+      toast.success(`Đã gỡ chia sẻ riêng cho ${email}.`)
       const updatedList = res.data?.data?.shared_emails || []
       setSelectedExamForShare((prev: any) => ({ ...prev, shared_emails: updatedList }))
       setExams((prev) =>

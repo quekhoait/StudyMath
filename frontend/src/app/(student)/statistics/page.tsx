@@ -34,21 +34,10 @@ import {
 import { toast } from 'sonner'
 import { apiClient } from '@/lib/api/client'
 import { StreakBadgeCard } from '@/components/student/StreakBadgeCard'
+import { useStudentStats } from '@/hooks/useStudentStats'
 
 export default function StudentStatisticsPage() {
-  const [stats, setStats] = useState<any>({
-    summary: {
-      total_exams_done: 0,
-      total_questions: 0,
-      correct_questions: 0,
-      average_score: 0.0,
-      highest_score: 0.0,
-      accuracy_rate: 0.0,
-    },
-    history: [],
-    topic_performance: [],
-  })
-  const [isLoading, setIsLoading] = useState(true)
+  const { data: stats = {}, isLoading, isError } = useStudentStats('full')
 
   // Review Dialog State
   const [reviewModalOpen, setReviewModalOpen] = useState(false)
@@ -57,26 +46,13 @@ export default function StudentStatisticsPage() {
   const [isLoadingReview, setIsLoadingReview] = useState(false)
   const [filterWrongOnly, setFilterWrongOnly] = useState<'all' | 'wrong' | 'correct'>('all')
 
-  const fetchStats = async () => {
-    try {
-      setIsLoading(true)
-      const res = await apiClient.get('/statistics/my')
-      if (res.data?.data) {
-        setStats(res.data.data)
-      }
-    } catch {
-      toast.error('Không thể tải thống kê kết quả học tập.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   useEffect(() => {
-    fetchStats()
-  }, [])
+    if (isError) toast.error('Không thể tải thống kê kết quả học tập.')
+  }, [isError])
 
   // Open Exam Review Detail
   const openExamReview = async (item: any) => {
+    setReviewData(null)
     setSelectedSubmission(item)
     setReviewModalOpen(true)
     setIsLoadingReview(true)
@@ -86,6 +62,7 @@ export default function StudentStatisticsPage() {
       const res = await apiClient.get(`/statistics/submissions/${item.submission_id}`)
       setReviewData(res.data?.data)
     } catch {
+      setReviewModalOpen(false)
       toast.error('Không thể tải chi tiết bài thi.')
     } finally {
       setIsLoadingReview(false)
@@ -95,7 +72,7 @@ export default function StudentStatisticsPage() {
   // Filter questions in modal
   const allReviewQuestions: any[] = reviewData?.questions || reviewData?.questions_review || []
   const displayedQuestions = allReviewQuestions.filter((q: any) => {
-    if (filterWrongOnly === 'wrong') return !q.is_correct
+    if (filterWrongOnly === 'wrong') return q.is_correct === false
     if (filterWrongOnly === 'correct') return q.is_correct
     return true
   })
@@ -387,7 +364,7 @@ export default function StudentStatisticsPage() {
                 onClick={() => setFilterWrongOnly('wrong')}
               >
                 <XCircle className="h-3 w-3 mr-1" />
-                Câu sai ({allReviewQuestions.filter((q: any) => !q.is_correct).length})
+                Câu sai ({allReviewQuestions.filter((q: any) => q.is_correct === false).length})
               </Button>
               <Button
                 variant={filterWrongOnly === 'correct' ? 'default' : 'outline'}
@@ -415,6 +392,7 @@ export default function StudentStatisticsPage() {
             ) : (
               displayedQuestions.map((q: any) => {
                 const isCorrect = q.is_correct
+                const hasResult = typeof isCorrect === 'boolean'
                 const studentAns = q.student_answer ? String(q.student_answer).trim() : ''
                 const correctAns = q.correct_answer ? String(q.correct_answer).trim() : ''
 
@@ -422,7 +400,9 @@ export default function StudentStatisticsPage() {
                   <div
                     key={q.question_id || q.order_index}
                     className={`p-4 rounded-2xl border transition-all ${
-                      isCorrect
+                      !hasResult
+                        ? 'border-slate-200 dark:border-neutral-700'
+                        : isCorrect
                         ? 'bg-emerald-50/30 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40'
                         : 'bg-rose-50/30 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/40'
                     }`}
@@ -433,7 +413,9 @@ export default function StudentStatisticsPage() {
                         <span className="font-bold text-xs px-2.5 py-0.5 rounded-lg bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-800 dark:text-neutral-100 shadow-2xs">
                           Câu {q.order_index}
                         </span>
-                        {isCorrect ? (
+                        {!hasResult ? (
+                          <Badge variant="secondary">{q.type === 'essay' ? 'Tự luận' : 'Chưa có kết quả'}</Badge>
+                        ) : isCorrect ? (
                           <Badge className="bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border-none text-[10px] gap-1 font-semibold">
                             <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Đúng (+{q.score}đ)
                           </Badge>
@@ -448,11 +430,11 @@ export default function StudentStatisticsPage() {
                       <div className="flex items-center gap-2 text-xs">
                         <span className="text-slate-600 dark:text-neutral-400">
                           Bạn chọn:{' '}
-                          <b className={isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                          <b className={!hasResult ? '' : isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                             {studentAns || 'Chưa chọn'}
                           </b>
                         </span>
-                        {!isCorrect && (
+                        {isCorrect === false && (
                           <span className="text-slate-600 dark:text-neutral-400">
                             | Đáp án đúng:{' '}
                             <b className="text-emerald-700 dark:text-emerald-400">{correctAns || 'N/A'}</b>
@@ -495,7 +477,7 @@ export default function StudentStatisticsPage() {
                               Đáp án đúng
                             </Badge>
                           )
-                        } else if (isStudentChoice && !isCorrect) {
+                        } else if (isStudentChoice && isCorrect === false) {
                           // Nếu học sinh chọn câu này và sai -> tô đỏ nổi bật
                           containerStyle = 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-500 text-rose-950 dark:text-rose-200 font-semibold shadow-2xs'
                           badgeElement = (

@@ -89,18 +89,22 @@ def get_question_solution(question_id: int, current_user: Optional[User] = None,
 
     # Kiểm tra quyền xem đáp án của học sinh dựa theo chế độ hiển thị của đề thi (chống gian lận)
     if current_user.role == 'student':
+        from app.services.exam_service import _can_access_exam
+
         eq_query = ExamQuestion.query.join(Exam, ExamQuestion.exam_id == Exam.id).filter(
             ExamQuestion.question_id == question_id,
             Exam.deleted_at.is_(None)
         )
-        if exam_id:
+        if exam_id is not None:
             eq_query = eq_query.filter(ExamQuestion.exam_id == int(exam_id))
 
         linked_eqs = eq_query.all()
+        if exam_id is None and any(eq.exam.results_hidden for eq in linked_eqs):
+            raise AppException("Hãy mở lời giải từ đề thi được phép xem đáp án.", status_code=403)
         can_view = False
         for eq in linked_eqs:
             exam = eq.exam
-            if not exam:
+            if not exam or exam.results_hidden or not _can_access_exam(exam, current_user):
                 continue
             mode = exam.show_solution_mode or 'after_submit'
             if mode == 'during':

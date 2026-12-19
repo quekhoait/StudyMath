@@ -2,8 +2,31 @@ import os
 import urllib.parse
 from datetime import timedelta
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 load_dotenv()
+
+
+def normalize_database_url(database_url: str | None) -> str | None:
+    if not database_url:
+        return database_url
+
+    database_url = database_url.strip()
+    driver, _, _ = database_url.partition("://")
+    if driver not in {"postgres", "postgresql", "postgresql+psycopg2", "postgresql+psycopg"}:
+        return database_url
+
+    url = make_url(database_url)
+    if driver in {"postgres", "postgresql"}:
+        # Supabase URIs omit the driver. Use the installed psycopg2 dependency.
+        url = url.set(drivername="postgresql+psycopg2")
+
+    if (url.host or "").lower().endswith((".supabase.co", ".pooler.supabase.com")):
+        if "sslmode" not in url.query:
+            url = url.update_query_dict({"sslmode": "require"})
+
+    return url.render_as_string(hide_password=False)
+
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "mathmaster-secret-key-default")
@@ -12,9 +35,9 @@ class Config:
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50MB cho upload file PDF & hình ảnh
 
     # -------------------------------------------------------------
-    # Cấu hình Cơ sở dữ liệu: Hỗ trợ MySQL và SQLite
+    # Cấu hình cơ sở dữ liệu: PostgreSQL, MySQL và SQLite
     # -------------------------------------------------------------
-    database_url = os.getenv("DATABASE_URL")
+    database_url = normalize_database_url(os.getenv("DATABASE_URL"))
 
     # Đọc cấu hình MySQL từ biến môi trường
     db_name = os.getenv("DATABASE_NAME") or os.getenv("DB_NAME")

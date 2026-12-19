@@ -12,13 +12,17 @@ from app.models.assignment_model import Submission, SubmissionAnswer
 from app.models.question_model import Question, QuestionOption
 from app.models.user_model import User
 from app.repositories import exam_repo, user_repo
-from app.services.question_answers import OBJECTIVE_TYPES, grade_answer, objective_exam_score, validate_question_options
+from app.services.question_answers import (
+    OBJECTIVE_TYPES, display_answer, grade_answer, objective_exam_score, read_statements, validate_question_options,
+)
 from app.utils.exception import AppException
 from app.errors.error_code import ErrorCode
 
 
 def _validate_objective_question(data, question_type, *, new=False):
-    if question_type not in OBJECTIVE_TYPES:
+    if not question_type and data.get('options'):
+        question_type = 'single'
+    if question_type not in (*OBJECTIVE_TYPES, 'single'):
         return
     if (new or 'content' in data) and not str(data.get('content') or '').strip():
         raise AppException('Vui lòng nhập nội dung câu hỏi.')
@@ -187,6 +191,85 @@ def _can_access_exam(exam: Exam, current_user: Optional[User]) -> bool:
     return False
 
 
+def _shared_attempts(student: User):
+    """Chỉ lấy lượt làm đề đã nộp của học sinh còn được chia sẻ trực tiếp."""
+    return (
+        select(Submission).join(Submission.exam)
+        .where(
+            Submission.student_id == student.id,
+            Submission.assignment_id.is_(None),
+            Submission.status.in_(('submitted', 'graded')),
+            Exam.deleted_at.is_(None),
+            Exam.shares.any(ExamShare.email == student.email.strip().lower()),
+        )
+    )
+
+
+def _add_shared_history(items: list, student: User):
+    # Tải tóm tắt tất cả đề trên trang trong một truy vấn, chưa tải nội dung bài làm.
+    by_exam = {item['id']: item for item in items}
+    for item in items:
+        item['history'] = []
+    stmt = (
+        _shared_attempts(student)
+        .where(Submission.exam_id.in_(by_exam.keys()))
+        .with_only_columns(Submission.exam_id, Submission.id, Submission.submitted_at, Submission.score)
+        .order_by(Submission.submitted_at.desc(), Submission.id.desc())
+    )
+    for exam_id, submission_id, submitted_at, score in db.session.execute(stmt):
+        item = by_exam[exam_id]
+        item['history'].append({
+            'id': submission_id,
+            'submitted_at': submitted_at.isoformat() + 'Z' if submitted_at else None,
+            'score': None if item['show_solution_mode'] == 'never' else score,
+        })
+
+
+def get_shared_attempt(exam_id: int, submission_id: int, student: User) -> dict:
+    # Lịch sử chỉ trả về bài làm của học sinh, kể cả khi giáo viên ẩn kết quả.
+    stmt = (
+        _shared_attempts(student)
+        .where(Submission.exam_id == exam_id, Submission.id == submission_id)
+        .options(
+            joinedload(Submission.exam).load_only(Exam.show_solution_mode, Exam.total_score)
+            .selectinload(Exam.questions).load_only(ExamQuestion.question_id, ExamQuestion.order_index),
+            selectinload(Submission.answers).joinedload(SubmissionAnswer.question).selectinload(Question.options),
+        )
+    )
+    sub = db.session.scalar(stmt)
+    if sub is None:
+        raise AppException("Không tìm thấy lượt làm bài được chia sẻ.", status_code=404)
+
+    order = {eq.question_id: eq.order_index for eq in sub.exam.questions}
+    questions = []
+    for answer in sorted(sub.answers, key=lambda a: (order.get(a.question_id) or 0, a.id)):
+        question = answer.question
+        if not question:
+            continue
+        options = []
+        if question.type in ('single', 'true_false', 'true_false_group'):
+            options = [
+                option.to_dict(include_correct=False)
+                for option in sorted(question.options, key=lambda opt: opt.label)
+            ]
+        questions.append({
+            'id': question.id,
+            'content': question.content,
+            'type': question.type,
+            'images': question.get_images(),
+            'options': options,
+            'student_answer': display_answer(question, answer.answer),
+            'statement_answers': read_statements(answer.answer) if question.type == 'true_false_group' else None,
+        })
+    return {
+        'id': sub.id,
+        'score': None if sub.exam.results_hidden else sub.score,
+        'total_score': sub.exam.total_score,
+        'file_url': sub.file_url,
+        'questions': questions,
+    }
+
+
 def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
     grade = params.get('grade')
     type_ = params.get('type')
@@ -200,6 +283,7 @@ def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
     user_role = current_user.role if current_user else None
     user_email = current_user.email if current_user else None
 
+    cards = params.get('view') == 'cards'
     exams, total = exam_repo.filter_exams(
         grade=int(grade) if grade else None,
         type_=type_,
@@ -210,16 +294,22 @@ def get_exams(params: dict, current_user: Optional[User] = None) -> dict:
         current_user_email=user_email,
         scope=scope,
         page=page,
-        per_page=per_page
+        per_page=per_page,
+        cards=cards,
     )
 
-    items = []
-    for e in exams:
-        can_manage = bool(current_user and (current_user.role == 'admin' or e.created_by == current_user.id))
-        d = e.to_dict(include_shares=can_manage)
-        if user_email and any(s.email == user_email.strip().lower() for s in e.shares):
-            d['is_shared_with_me'] = True
-        items.append(d)
+    if cards:
+        items = exams
+    else:
+        items = []
+        for exam, question_count in exams:
+            can_manage = bool(current_user and (user_role == 'admin' or exam.created_by == user_id))
+            data = exam.to_dict(include_shares=can_manage, questions_count=question_count)
+            if user_email and any(s.email == user_email.strip().lower() for s in exam.shares):
+                data['is_shared_with_me'] = True
+            items.append(data)
+        if scope == 'shared' and user_role == 'student' and items:
+            _add_shared_history(items, current_user)
 
     return {
         'items': items,
@@ -240,7 +330,9 @@ def get_exam_detail(exam_id: int, is_admin: bool = False, current_user: Optional
             status_code=403
         )
 
-    can_manage = bool(current_user and (current_user.role == 'admin' or exam.created_by == current_user.id))
+    can_manage = bool(current_user and (
+        current_user.role == 'admin' or (current_user.role == 'teacher' and exam.created_by == current_user.id)
+    ))
     return exam.to_dict(include_questions=True, include_correct=can_manage, include_shares=can_manage)
 
 
@@ -367,7 +459,7 @@ def create_exam(data: dict, user_id: int) -> dict:
     if exam.status == 'pending_review':
         _notify_admins_exam_pending(exam, creator)
 
-    return exam.to_dict(include_questions=True, include_correct=True)
+    return exam.to_dict(include_questions=True, include_correct=True, include_shares=True)
 
 
 def generate_exam_by_count(data: dict, user_id: int) -> dict:
@@ -570,7 +662,7 @@ def reject_exam(exam_id: int, reason: str = '') -> dict:
 
 
 def share_exam_with_emails(exam_id: int, emails_input, current_user: Optional[User] = None) -> list:
-    """Giáo viên thêm email học sinh được chia sẻ đề thi Private (có kiểm tra quyền sở hữu)"""
+    """Chia sẻ trực tiếp qua email, độc lập với trạng thái xuất bản của đề."""
     exam = exam_repo.get_by_id(exam_id)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
@@ -588,7 +680,7 @@ def share_exam_with_emails(exam_id: int, emails_input, current_user: Optional[Us
 
 
 def remove_shared_email(exam_id: int, email: str, current_user: User) -> list:
-    """Xóa email học sinh khỏi quyền truy cập đề thi Private"""
+    """Gỡ chia sẻ riêng cho một email, giữ nguyên trạng thái xuất bản."""
     exam = exam_repo.get_by_id(exam_id)
     if not exam:
         raise AppException(ErrorCode.EXAM_NOT_FOUND)
@@ -626,7 +718,7 @@ def change_exam_visibility(exam_id: int, visibility: str, current_user: User) ->
         raise AppException("Trạng thái hiển thị không hợp lệ.", status_code=400)
 
     db.session.commit()
-    return exam.to_dict(include_questions=True, include_correct=True)
+    return exam.to_dict(include_questions=True, include_correct=True, include_shares=True)
 
 
 def update_exam(exam_id: int, data: dict, current_user: User) -> dict:
@@ -877,7 +969,7 @@ def start_exam(exam_id: int, user_id: int) -> dict:
         db.session.commit()
 
     return {
-        'submission': sub.to_dict(),
+        'submission': sub.receipt() if user.role == 'student' and exam.results_hidden else sub.to_dict(),
         'exam': exam.to_dict(include_questions=True, include_correct=False)
     }
 
@@ -892,6 +984,7 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
     if not _can_access_exam(exam, user):
         raise AppException("Bạn không có quyền nộp bài cho đề thi này.", status_code=403)
 
+    hide_results = user.role == 'student' and exam.results_hidden
     sub = Submission.query.filter_by(exam_id=exam.id, student_id=user_id, status='in_progress').first()
     if not sub:
         sub = Submission(
@@ -917,6 +1010,8 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
         sub.status = 'submitted'
         sub.submitted_at = datetime.utcnow()
         db.session.commit()
+        if hide_results:
+            return sub.receipt()
         return {
             'submission': sub.to_dict(),
             'submission_id': sub.id,
@@ -966,7 +1061,7 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
             ans_record.score = q_score
 
     # Tính điểm trắc nghiệm
-    score = objective_exam_score(exam, correct_count, earned_points) if not has_essay else None
+    score = objective_exam_score(exam, earned_points) if not has_essay else None
     sub.score = score
     sub.submitted_at = datetime.utcnow()
     sub.status = 'graded' if not has_essay else 'submitted'
@@ -978,6 +1073,9 @@ def submit_exam(exam_id: int, user_id: int, answers_map: dict = None, file_url: 
         streak_service.record_study_activity(user_id, activity_type='exam')
     except Exception:
         pass
+
+    if hide_results:
+        return sub.receipt()
 
     review_data = None
     try:
